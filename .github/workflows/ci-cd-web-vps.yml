@@ -1,4 +1,4 @@
-name: Web CI/CD & VPS Sync Pipeline
+name: Web CI/CD to VPS
 
 on:
   push:
@@ -7,7 +7,6 @@ on:
       - 'frontend/**'
       - 'pocketbase/**'
       - 'scripts/**'
-      - 'docker-compose.yml'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/ci-cd-web-vps.yml'
@@ -17,34 +16,30 @@ on:
       - 'frontend/**'
       - 'pocketbase/**'
       - 'scripts/**'
-      - 'docker-compose.yml'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/ci-cd-web-vps.yml'
   workflow_dispatch:
     inputs:
       deploy_to_vps:
-        description: 'Deploy web bundle & sync to VPS (default false per user request)'
+        description: 'Deploy web bundle & PocketBase hooks/migrations to VPS'
         type: boolean
-        default: false
+        default: true
         required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: applyflow-web-production
+  group: applyflow-production
   cancel-in-progress: false
 
 jobs:
-  # ========================================================
-  # JOB 1: Validate, Test, and Build Web Bundle
-  # ========================================================
-  validate-and-build:
-    name: Validate, Test, and Build Web App
+  build:
+    name: Validate, test, and build web app
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Source Code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Node.js 22
@@ -53,101 +48,257 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install Root Dependencies
-        run: npm ci
-
-      - name: Install Frontend Dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Run Schema & Security Contract Checks
+      - name: Install locked dependencies (root & frontend)
         run: |
-          node scripts/validate-schema.mjs
-          node scripts/validate-auth-config.mjs
+          npm ci --no-audit --no-fund
+          npm --prefix frontend ci --no-audit --no-fund
 
-      - name: Run Full Frontend Unit Tests (37 suites)
+      - name: Run automated tests and schema/auth checks
         run: npm test
 
-      - name: Build Production Web Bundle
+      - name: Build production web bundle (/applyflow/)
         env:
-          VITE_POCKETBASE_URL: ${{ vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL || '' }}
-        run: npm run build
-
-      - name: Validate Build Output Integrity
+          VITE_POCKETBASE_URL: ${{ vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL || 'https://43.156.236.102/applyflow-pb' }}
+          VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME || '' }}
         run: |
           set -euo pipefail
-          test -s frontend/dist/index.html || { echo "::error::frontend/dist/index.html is missing or empty"; exit 1; }
-          test -s frontend/dist/manifest.json || { echo "::error::frontend/dist/manifest.json is missing"; exit 1; }
-          test -s frontend/dist/sw.js || { echo "::error::frontend/dist/sw.js is missing"; exit 1; }
-          test -d frontend/dist/assets || { echo "::error::frontend/dist/assets is missing"; exit 1; }
-          echo "✓ Web bundle integrity verified."
+          npm --prefix frontend exec -- vite build --base=/applyflow/
 
-      - name: Package Web Distribution Artifact
-        run: tar -czf applyflow-web-dist.tar.gz -C frontend/dist .
+          # Scope PWA manifest, favicon, and Service Worker strictly to /applyflow/
+          python3 - <<'PY'
+          import pathlib
+          dest = pathlib.Path("frontend/dist")
 
-      - name: Upload Production Web Artifact
+          idx = dest / "index.html"
+          idx.write_text(
+              idx.read_text(encoding="utf-8")
+              .replace('href="/manifest.json"', 'href="/applyflow/manifest.json"')
+              .replace('href="/favicon.svg"', 'href="/applyflow/favicon.svg"'),
+              encoding="utf-8",
+          )
+
+          man = dest / "manifest.json"
+          if man.exists():
+              man.write_text(
+                  man.read_text(encoding="utf-8")
+                  .replace('"start_url": "/"', '"start_url": "/applyflow/"')
+                  .replace('"scope": "/"', '"scope": "/applyflow/"')
+                  .replace('"/?module=', '"/applyflow/?module=')
+                  .replace('"/favicon.svg"', '"/applyflow/favicon.svg"'),
+                  encoding="utf-8",
+              )
+
+          sw = dest / "sw.js"
+          if sw.exists():
+              sw.write_text(
+                  sw.read_text(encoding="utf-8")
+                  .replace("'/index.html'", "'/applyflow/index.html'")
+                  .replace("'/manifest.json'", "'/applyflow/manifest.json'")
+                  .replace("'/favicon.svg'", "'/applyflow/favicon.svg'")
+                  .replace("  '/',", "  '/applyflow/',"),
+                  encoding="utf-8",
+              )
+
+          for js in (dest / "assets").glob("*.js"):
+              t = js.read_text(encoding="utf-8")
+              nt = (
+                  t.replace('register("/sw.js")', 'register("/applyflow/sw.js",{scope:"/applyflow/"})')
+                  .replace("register('/sw.js')", "register('/applyflow/sw.js',{scope:'/applyflow/'})")
+                  .replace('window.location.href="/"', 'window.location.href="/applyflow/"')
+              )
+              if nt != t:
+                  js.write_text(nt, encoding="utf-8")
+          PY
+
+      - name: Validate build output integrity
+        run: |
+          set -euo pipefail
+          test -s frontend/dist/index.html
+          test -s frontend/dist/manifest.json
+          test -s frontend/dist/sw.js
+          test -d frontend/dist/assets
+          grep -q '/applyflow/assets/' frontend/dist/index.html
+          grep -q '/applyflow/manifest.json' frontend/dist/index.html
+          if grep -E '(src|href)="/assets/' frontend/dist/index.html; then
+            echo "::error::Found un-prefixed root /assets/ paths in index.html"
+            exit 1
+          fi
+          echo "✓ Build output passed static path integrity checks."
+
+      - name: Package web artifact
+        run: tar -czf web-dist.tar.gz -C frontend/dist .
+
+      - name: Upload production web artifact
         uses: actions/upload-artifact@v4
         with:
           name: applyflow-web-dist
-          path: applyflow-web-dist.tar.gz
+          path: web-dist.tar.gz
+          if-no-files-found: error
           retention-days: 14
 
-  # ========================================================
-  # JOB 2: Deploy & Sync to VPS (Guarded - Triggered manually)
-  # ========================================================
-  deploy-vps:
-    name: Deploy Web Application to VPS
-    needs: validate-and-build
-    # Guard: only runs when explicitly triggered with deploy_to_vps=true and VPS secrets exist
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_vps == true && secrets.VPS_HOST != '' && secrets.VPS_SSH_KEY != '' }}
+  deploy-production:
+    name: Deploy web & PocketBase to production VPS
+    if: |
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_to_vps != false))
+    needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Source Code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Built Web Artifact
+      - name: Download web build artifact
         uses: actions/download-artifact@v4
         with:
           name: applyflow-web-dist
-          path: dist-artifact
+          path: ./artifact
 
-      - name: Deploy to VPS via SSH
+      - name: Validate secrets and configure SSH
         env:
           VPS_HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST }}
           VPS_USER: ${{ vars.VPS_USERNAME || secrets.VPS_USERNAME || 'ubuntu' }}
           VPS_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_PORT: ${{ vars.VPS_SSH_PORT || secrets.VPS_SSH_PORT || vars.VPS_PORT || secrets.VPS_PORT || '2222' }}
-          VPS_TARGET: ${{ vars.VPS_TARGET_DIR || secrets.VPS_TARGET_DIR || '/srv/www/applyflow' }}
+          VPS_SSH_KNOWN_HOSTS: ${{ vars.VPS_SSH_KNOWN_HOSTS || secrets.VPS_SSH_KNOWN_HOSTS || '' }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.ssh"
-          printf '%s\n' "$VPS_KEY" | tr -d '\r' > "$HOME/.ssh/id_ed25519"
-          chmod 600 "$HOME/.ssh/id_ed25519"
-          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null || true
-          chmod 600 "$HOME/.ssh/known_hosts"
-          STRICT_OPT="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          set +x
 
-          echo "Menguji koneksi SSH ke VPS ($VPS_HOST:$VPS_PORT)..."
-          if ! ssh -o BatchMode=yes -o ConnectTimeout=10 $STRICT_OPT -p "$VPS_PORT" -i "$HOME/.ssh/id_ed25519" "$VPS_USER@$VPS_HOST" "echo SSH_CONNECTION_OK" 2>/dev/null; then
-            echo "::error::Koneksi SSH ke VPS gagal. Periksa VPS_HOST, VPS_SSH_KEY, dan port SSH Anda."
-            rm -f "$HOME/.ssh/id_ed25519"
+          missing=""
+          [ -n "${VPS_HOST:-}" ] || missing="$missing VPS_HOST"
+          [ -n "${VPS_KEY:-}" ] || missing="$missing VPS_SSH_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required secret(s):$missing. Set them in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if [ "$VPS_USER" = "root" ]; then
+            echo "::error::Policy violation: deployment must use 'ubuntu', not 'root'."
             exit 1
           fi
 
-          echo "Menyiapkan direktori tujuan di VPS..."
-          ssh $STRICT_OPT -p "$VPS_PORT" -i "$HOME/.ssh/id_ed25519" "$VPS_USER@$VPS_HOST" \
-            "mkdir -p '$VPS_TARGET/dist' '$VPS_TARGET/pocketbase' 2>/dev/null || (sudo -n mkdir -p '$VPS_TARGET/dist' '$VPS_TARGET/pocketbase' && sudo -n chown -R $VPS_USER:$VPS_USER '$VPS_TARGET')"
+          TARGET_PORT="$VPS_PORT"
+          if ! nc -z -w 3 "$VPS_HOST" "$TARGET_PORT" 2>/dev/null; then
+            if nc -z -w 3 "$VPS_HOST" 2222 2>/dev/null; then
+              TARGET_PORT=2222
+            elif nc -z -w 3 "$VPS_HOST" 22 2>/dev/null; then
+              TARGET_PORT=22
+            fi
+          fi
+          echo "ACTUAL_VPS_PORT=$TARGET_PORT" >> "$GITHUB_ENV"
 
-          echo "Mengirim berkas web app ke VPS..."
-          scp $STRICT_OPT -P "$VPS_PORT" -i "$HOME/.ssh/id_ed25519" dist-artifact/applyflow-web-dist.tar.gz "$VPS_USER@$VPS_HOST:$VPS_TARGET/applyflow-web-dist.tar.gz"
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_KEY" | tr -d '\r' > "$HOME/.ssh/id_ed25519"
+          chmod 600 "$HOME/.ssh/id_ed25519"
 
-          echo "Mengekstrak berkas web dan memperbarui izin..."
-          ssh $STRICT_OPT -p "$VPS_PORT" -i "$HOME/.ssh/id_ed25519" "$VPS_USER@$VPS_HOST" \
-            "tar -xzf '$VPS_TARGET/applyflow-web-dist.tar.gz' -C '$VPS_TARGET/dist' && chmod -R 755 '$VPS_TARGET/dist'"
+          if [ -n "$VPS_SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+            echo "SSH_STRICT=yes" >> "$GITHUB_ENV"
+          else
+            ssh-keyscan -p "$TARGET_PORT" -H "$VPS_HOST" > "$HOME/.ssh/known_hosts" 2>/dev/null || true
+            echo "SSH_STRICT=accept-new" >> "$GITHUB_ENV"
+          fi
+          chmod 600 "$HOME/.ssh/known_hosts"
 
-          echo "Menyinkronkan skema dan hook PocketBase..."
-          scp $STRICT_OPT -P "$VPS_PORT" -i "$HOME/.ssh/id_ed25519" -r pocketbase/pb_schema.json pocketbase/pb_migrations pocketbase/pb_hooks "$VPS_USER@$VPS_HOST:$VPS_TARGET/pocketbase/"
+      - name: Upload bundle & PocketBase hooks/migrations to VPS
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USERNAME || secrets.VPS_USERNAME || 'ubuntu' }}
+          VPS_PORT: ${{ env.ACTUAL_VPS_PORT }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=${SSH_STRICT} -o UserKnownHostsFile=$HOME/.ssh/known_hosts -i $HOME/.ssh/id_ed25519"
+          scp $SSH_OPTS -P "$VPS_PORT" ./artifact/web-dist.tar.gz "$VPS_USER@$VPS_HOST:applyflow-web-${GITHUB_SHA}-${GITHUB_RUN_ID}.tar.gz"
+          tar -czf pb-sync.tar.gz -C pocketbase pb_migrations pb_hooks pb_schema.json
+          scp $SSH_OPTS -P "$VPS_PORT" ./pb-sync.tar.gz "$VPS_USER@$VPS_HOST:applyflow-pb-${GITHUB_SHA}-${GITHUB_RUN_ID}.tar.gz"
 
-          echo "Membersihkan kredensial runner..."
-          rm -f "$HOME/.ssh/id_ed25519"
-          echo "✓ Sinkronisasi ke VPS selesai dengan sukses."
+      - name: Deploy atomically with backup & restart PocketBase
+        id: deploy
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USERNAME || secrets.VPS_USERNAME || 'ubuntu' }}
+          VPS_PORT: ${{ env.ACTUAL_VPS_PORT }}
+          VPS_ROOT: ${{ vars.VPS_WEB_ROOT || secrets.VPS_WEB_ROOT || '/srv/www/applyflow' }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=${SSH_STRICT} -o UserKnownHostsFile=$HOME/.ssh/known_hosts -i $HOME/.ssh/id_ed25519"
+          ssh $SSH_OPTS -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "bash -s -- '$VPS_ROOT' '${GITHUB_SHA}' '${GITHUB_RUN_ID}'" <<'REMOTE'
+          set -Eeuo pipefail
+          live="$1"
+          release="$2"
+          run_id="$3"
+
+          case "$live" in
+            /srv/www/applyflow) ;;
+            *) echo "::error::Target must be /srv/www/applyflow, got: $live"; exit 1 ;;
+          esac
+
+          parent="$HOME/.deploy-applyflow"
+          stage="$parent/stage-${release}-${run_id}"
+          backup="$parent/backup-${release}-${run_id}.tar.gz"
+          mkdir -p "$parent"
+          rm -rf "$stage" && mkdir -p "$stage"
+
+          trap 'rc=$?; if [ "$rc" -ne 0 ] && [ -s "$backup" ]; then mkdir -p "$stage/restore"; tar -xzf "$backup" -C "$stage/restore"; rsync -a --delete "$stage/restore/" "$live/"; fi; rm -rf "$stage"; exit "$rc"' ERR
+
+          tar -xzf "$HOME/applyflow-web-${release}-${run_id}.tar.gz" -C "$stage"
+          test -s "$stage/index.html" && test -d "$stage/assets"
+
+          test -d "$live" || sudo -n install -d -m 755 -o ubuntu -g wedding-deploy "$live"
+          tar -czf "$backup" -C "$live" .
+          rsync -a --delete "$stage/" "$live/"
+
+          # Sync PocketBase migrations & hooks (never touches /srv/data/applyflow/pb_data)
+          pb_repo="/home/ubuntu/platform-repos/ApplyFlow/pocketbase"
+          mkdir -p "$pb_repo"
+          tar -xzf "$HOME/applyflow-pb-${release}-${run_id}.tar.gz" -C "$pb_repo"
+          sudo -n systemctl restart applyflow-pocketbase.service
+
+          rm -f "$HOME/applyflow-web-${release}-${run_id}.tar.gz" "$HOME/applyflow-pb-${release}-${run_id}.tar.gz"
+          rm -rf "$stage"
+          trap - ERR
+
+          ls -1t "$parent"/backup-*.tar.gz 2>/dev/null | tail -n +6 | xargs -r rm -f
+          echo "✓ Deployed to $live and restarted applyflow-pocketbase.service"
+          REMOTE
+
+      - name: Verify production health (bounded retry)
+        env:
+          APP_URL: ${{ vars.HEALTHCHECK_URL || secrets.HEALTHCHECK_URL || 'https://43.156.236.102/applyflow/' }}
+          PB_URL: ${{ vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL || 'https://43.156.236.102/applyflow-pb' }}
+        run: |
+          set -euo pipefail
+          APP_BASE="${APP_URL%/}"
+          PB_BASE="${PB_URL%/}"
+          ok=0
+          for i in $(seq 1 6); do
+            html=$(curl -sSf -m 10 "$APP_BASE/" 2>/dev/null || true)
+            pb=$(curl -sSf -m 10 "$PB_BASE/api/health" 2>/dev/null || true)
+            if echo "$html" | grep -q '/applyflow/assets/' && echo "$pb" | grep -q '"code":200'; then
+              ok=1
+              echo "✓ Health check passed on attempt $i ($pb)"
+              break
+            fi
+            echo "Attempt $i failed, retrying in 4s..."
+            sleep 4
+          done
+          [ "$ok" -eq 1 ] || { echo "::error::Health check failed!"; exit 1; }
+
+      - name: Rollback on health check failure
+        if: failure() && steps.deploy.outcome == 'success'
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USERNAME || secrets.VPS_USERNAME || 'ubuntu' }}
+          VPS_PORT: ${{ env.ACTUAL_VPS_PORT }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=${SSH_STRICT} -o UserKnownHostsFile=$HOME/.ssh/known_hosts -i $HOME/.ssh/id_ed25519"
+          ssh $SSH_OPTS -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "bash -s -- '${GITHUB_SHA}' '${GITHUB_RUN_ID}'" <<'ROLLBACK'
+          set -euo pipefail
+          backup="$HOME/.deploy-applyflow/backup-$1-$2.tar.gz"
+          restore="$HOME/.deploy-applyflow/restore-$1-$2"
+          mkdir -p "$restore"
+          tar -xzf "$backup" -C "$restore"
+          rsync -a --delete "$restore/" /srv/www/applyflow/
+          rm -rf "$restore"
+          echo "✓ Rolled back /srv/www/applyflow"
+          ROLLBACK
