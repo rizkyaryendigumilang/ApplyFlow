@@ -102,28 +102,34 @@ jobs:
           cache: 'npm'
 
       - name: Install Root Dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Install Frontend Dependencies
         working-directory: frontend
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Run Test Verification
         run: npm test
 
       - name: Build Web Application
         env:
-          VITE_POCKETBASE_URL: ${{ inputs.pocketbase_url || vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL || '' }}
+          VITE_POCKETBASE_URL: ${{ inputs.pocketbase_url || vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL || 'https://43.156.236.102/applyflow-pb' }}
+          VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME || '' }}
         run: npm run build
 
       - name: Sync Capacitor Android Platform
-        run: npx cap sync android
+        run: |
+          node scripts/patch-capacitor-tar.mjs
+          npx cap sync android
+          test -s android/app/src/main/assets/public/index.html
 
       - name: Make Gradle Wrapper Executable
         run: chmod +x android/gradlew
 
       - name: Compile Android APK with Retry Logic
         working-directory: android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx2048m -Dkotlin.daemon.jvm.options=-Xmx1024m
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
@@ -229,7 +235,6 @@ jobs:
     name: Build iOS IPA
     if: ${{ github.event_name == 'push' || inputs.build_target == 'both' || inputs.build_target == 'ios' }}
     runs-on: macos-14
-    continue-on-error: true
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -246,27 +251,39 @@ jobs:
           cache: 'npm'
 
       - name: Install Root Dependencies
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Install Frontend Dependencies
         working-directory: frontend
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Run Test Verification
         run: npm test
 
       - name: Build Web Application
         env:
-          VITE_POCKETBASE_URL: ${{ inputs.pocketbase_url || vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL || '' }}
+          VITE_POCKETBASE_URL: ${{ inputs.pocketbase_url || vars.VITE_POCKETBASE_URL || secrets.VITE_POCKETBASE_URL || 'https://43.156.236.102/applyflow-pb' }}
+          VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME || '' }}
         run: npm run build
 
       - name: Sync Capacitor iOS Platform
-        run: npx cap sync ios
+        run: |
+          node scripts/patch-capacitor-tar.mjs
+          npx cap sync ios
+          test -s ios/App/App/public/index.html
+
+      - name: Ensure CocoaPods Dependencies Installed
+        working-directory: ios/App
+        run: |
+          if [ ! -d "Pods" ] || [ ! -f "Podfile.lock" ]; then
+            pod install --repo-update
+          fi
 
       - name: Compile and Build iOS App (Unsigned)
         run: |
+          set -euo pipefail
           mkdir -p build/DerivedData
-          if [ -d "ios/App/App.xcworkspace" ]; then
+          if [ -d "ios/App/App.xcworkspace" ] && [ -d "ios/App/Pods" ]; then
             TARGET_FLAG="-workspace ios/App/App.xcworkspace"
           else
             TARGET_FLAG="-project ios/App/App.xcodeproj"
@@ -275,9 +292,12 @@ jobs:
           xcodebuild $TARGET_FLAG \
                      -scheme App \
                      -configuration Release \
+                     -sdk iphoneos \
                      -destination 'generic/platform=iOS' \
                      -derivedDataPath build/DerivedData \
                      build \
+                     IPHONEOS_DEPLOYMENT_TARGET=13.0 \
+                     ENABLE_USER_SCRIPT_SANDBOXING=NO \
                      CODE_SIGN_STYLE=Manual \
                      CODE_SIGNING_ALLOWED=NO \
                      CODE_SIGNING_REQUIRED=NO \

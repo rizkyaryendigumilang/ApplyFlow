@@ -16,7 +16,8 @@
     "build": "npm --prefix frontend run build",
     "cap:sync": "npx cap sync",
     "cap:android": "npx cap sync android",
-    "cap:ios": "npx cap sync ios"
+    "cap:ios": "npx cap sync ios",
+    "postinstall": "node scripts/patch-capacitor-tar.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",

@@ -20,23 +20,17 @@ import { AddOpportunityModal } from './components/layout/AddOpportunityModal';
 import { ApplicationDrawer } from './features/application-detail/ApplicationDrawer';
 import { FollowUpModal } from './features/application-detail/FollowUpModal';
 import { NotificationCenter } from './features/notifications/NotificationCenter';
+import { StarCoachModal } from './features/interview-prep/StarCoachModal';
+import { AtsResumeFormatterModal } from './features/resume-formatter/AtsResumeFormatterModal';
 
 export type { Module } from './lib/navigation';
 
-const StarCoachModal = lazy(() =>
-  import('./features/interview-prep/StarCoachModal').then((m) => ({ default: m.StarCoachModal }))
-);
 const GlobalSearchModal = lazy(() =>
   import('./features/search/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
 );
 const OnboardingWizardModal = lazy(() =>
   import('./features/onboarding/OnboardingWizardModal').then((m) => ({
     default: m.OnboardingWizardModal,
-  }))
-);
-const AtsResumeFormatterModal = lazy(() =>
-  import('./features/resume-formatter/AtsResumeFormatterModal').then((m) => ({
-    default: m.AtsResumeFormatterModal,
   }))
 );
 

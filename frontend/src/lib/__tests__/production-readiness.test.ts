@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { patchCapacitorTar } from '../../../../scripts/patch-capacitor-tar.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
@@ -75,5 +77,37 @@ describe('Production Readiness Hardening Suite', () => {
     assert.ok(authScreen.includes('requestVerification'));
     assert.ok(authScreen.includes('confirmVerification'));
     assert.equal(authScreen.includes('maxLength={6}'), false, 'Verification token input must not truncate at 6 chars');
+  });
+
+  it('patches @capacitor/cli template extraction for tar v7+ compatibility across CI workflows', () => {
+    const pkg = JSON.parse(read('package.json')) as { scripts?: Record<string, string> };
+    assert.equal(pkg.scripts?.postinstall, 'node scripts/patch-capacitor-tar.mjs');
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cap-patch-test-'));
+    try {
+      const utilDir = path.join(tmpRoot, 'node_modules', '@capacitor', 'cli', 'dist', 'util');
+      fs.mkdirSync(utilDir, { recursive: true });
+      const tplPath = path.join(utilDir, 'template.js');
+      fs.writeFileSync(
+        tplPath,
+        'const tar_1 = tslib_1.__importDefault(require("tar"));\nawait tar_1.default.extract({ file: src, cwd: dir });\n',
+        'utf8'
+      );
+
+      const first = patchCapacitorTar(tmpRoot);
+      assert.equal(first.status, 'patched');
+      const patchedContent = fs.readFileSync(tplPath, 'utf8');
+      assert.ok(patchedContent.includes('(tar_1.default && tar_1.default.extract) || tar_1.extract'));
+
+      const second = patchCapacitorTar(tmpRoot);
+      assert.equal(second.status, 'unchanged');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+
+    const mobileWf = read('.github/workflows/build-and-sync-vps.yml');
+    assert.ok(mobileWf.includes('node scripts/patch-capacitor-tar.mjs'));
+    assert.ok(mobileWf.includes('ENABLE_USER_SCRIPT_SANDBOXING=NO'));
+    assert.ok(mobileWf.includes('pod install --repo-update'));
   });
 });
