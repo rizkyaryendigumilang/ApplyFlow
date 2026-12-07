@@ -42,10 +42,10 @@ export function OnboardingWizardModal({
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Initial config state
-  const [targetRole, setTargetRole] = useState('Senior Frontend Engineer');
-  const [expectedSalary, setExpectedSalary] = useState(25000000);
+  const [targetRole, setTargetRole] = useState('');
+  const [expectedSalary, setExpectedSalary] = useState(0);
   const [workMode, setWorkMode] = useState<'Remote' | 'Hybrid' | 'On-site'>('Hybrid');
-  const [targetLocation, setTargetLocation] = useState('Jakarta / Remote');
+  const [targetLocation, setTargetLocation] = useState('');
   const [cvTemplate, setCvTemplate] = useState<'harvard-ats' | 'tech-deep'>('harvard-ats');
   const [telegramBriefing, setTelegramBriefing] = useState(true);
   const [gmailAutoSync, setGmailAutoSync] = useState(true);

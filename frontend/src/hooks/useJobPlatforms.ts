@@ -3,8 +3,20 @@ import {
   DEFAULT_PLATFORM_PRESETS,
   type JobPlatformPreset,
 } from '../lib/job-scout-engine';
+import { isOfflineMode, pb } from '../lib/pocketbase';
 
 export const PLATFORMS_STORAGE_KEY = 'applyflow_custom_job_platforms';
+
+function mergeWithRemoteCustom(localList: JobPlatformPreset[]): JobPlatformPreset[] {
+  const remoteCustom = pb.authStore.model?.customPlatforms;
+  if (pb.authStore.isValid && Array.isArray(remoteCustom)) {
+    return [
+      ...DEFAULT_PLATFORM_PRESETS,
+      ...(remoteCustom as JobPlatformPreset[]).filter((p) => p && p.isCustom && p.name && p.urlTemplate),
+    ];
+  }
+  return localList;
+}
 
 export function loadStoredPlatforms(): JobPlatformPreset[] {
   if (typeof window === 'undefined') return DEFAULT_PLATFORM_PRESETS;
@@ -13,13 +25,24 @@ export function loadStoredPlatforms(): JobPlatformPreset[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return mergeWithRemoteCustom(parsed);
       }
     }
   } catch {
     // fallback
   }
-  return DEFAULT_PLATFORM_PRESETS;
+  return mergeWithRemoteCustom(DEFAULT_PLATFORM_PRESETS);
+}
+
+function syncCustomPlatformsToPb(all: JobPlatformPreset[]) {
+  const userId = pb.authStore.model?.id;
+  if (!isOfflineMode() && pb.authStore.isValid && userId) {
+    const customOnly = all.filter((p) => p.isCustom);
+    void pb
+      .collection('users')
+      .update(userId, { customPlatforms: customOnly })
+      .catch((err) => console.warn('Could not sync custom platforms to PocketBase:', err));
+  }
 }
 
 export function useJobPlatforms() {
@@ -35,6 +58,7 @@ export function useJobPlatforms() {
     } catch (err) {
       console.warn('Could not persist custom job platforms to localStorage:', err);
     }
+    syncCustomPlatformsToPb(next);
   }, []);
 
   const addPlatform = useCallback(
@@ -70,6 +94,7 @@ export function useJobPlatforms() {
         } catch (err) {
           console.warn('Could not persist custom job platforms:', err);
         }
+        syncCustomPlatformsToPb(next);
         return next;
       });
     },
@@ -78,7 +103,6 @@ export function useJobPlatforms() {
 
   const removePlatform = useCallback((id: string) => {
     setPlatforms((prev) => {
-      // Protect default platforms
       const next = prev.filter((p) => p.id !== id || !p.isCustom);
       try {
         localStorage.setItem(PLATFORMS_STORAGE_KEY, JSON.stringify(next));
@@ -88,6 +112,7 @@ export function useJobPlatforms() {
       } catch (err) {
         console.warn('Could not persist platform deletion:', err);
       }
+      syncCustomPlatformsToPb(next);
       return next;
     });
   }, []);

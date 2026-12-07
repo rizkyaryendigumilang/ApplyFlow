@@ -68,3 +68,16 @@ test('exportApplicationsToCSV exports 10 core fields matching spreadsheet with z
   assert.ok(csv.includes('"Apple","Engineer","https://jobs.apple.com","Steve Jobs","steve@apple.com","USA","Full-time","Remote","135/hr","Email, resume"'));
   assert.ok(!csv.includes('\u2014'), 'CSV should contain 0 em-dashes');
 });
+
+test('parseCSVToApplications normalizes inverted salary bounds and drops unsafe links', () => {
+  const csv = [
+    'Company,Position,Link,Location,Pay',
+    'Acme,Backend,javascript:alert(1),Jakarta,25000000 - 18000000',
+  ].join('\n');
+
+  const [row] = parseCSVToApplications(csv);
+  assert.equal(row.link, undefined);
+  assert.equal(row.salaryMin, 18000000);
+  assert.equal(row.salaryMax, 25000000);
+  assert.equal(row.salaryPeriod, 'monthly');
+});

@@ -1,63 +1,64 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import {
+  DEFAULT_PREFERENCES,
+  sanitizePreferencesForStorage,
+  type CRMPreferences,
+} from '../lib/preferences-helpers.ts';
+import { isOfflineMode, pb } from '../lib/pocketbase';
 
-export interface CRMPreferences {
-  locale: 'id' | 'en';
-  defaultLandingModule: 'pipeline' | 'jobhunter' | 'jobscout' | 'applyflow' | 'inbox';
-  currency: 'IDR' | 'USD' | 'SGD' | 'EUR';
-  salaryPeriod: 'monthly' | 'annual';
-  ghostingThresholdDays: number;
-  tableDensity: 'comfortable' | 'compact';
-  autoSyncInbox: boolean;
-  inboxSyncIntervalMinutes: number;
-  telegramEnabled: boolean;
-  telegramChatId: string;
-  telegramBotToken?: string;
-  notifyDailyMorningBriefing: boolean;
-  notifyOnInterview: boolean;
-  notifyOnStatusChange: boolean;
-  notifyOnGhostingWarning: boolean;
-  notifyOnHighFitLead: boolean;
-  autoExtractSkills: boolean;
-  autoPromoteThreshold: number;
-}
+export { DEFAULT_PREFERENCES, sanitizePreferencesForStorage, type CRMPreferences };
 
 const STORAGE_KEY = 'junction_crm_preferences';
 
-export const DEFAULT_PREFERENCES: CRMPreferences = {
-  locale: 'id',
-  defaultLandingModule: 'pipeline',
-  currency: 'IDR',
-  salaryPeriod: 'monthly',
-  ghostingThresholdDays: 7,
-  tableDensity: 'comfortable',
-  autoSyncInbox: true,
-  inboxSyncIntervalMinutes: 15,
-  telegramEnabled: false,
-  telegramChatId: '',
-  telegramBotToken: '',
-  notifyDailyMorningBriefing: true,
-  notifyOnInterview: true,
-  notifyOnStatusChange: true,
-  notifyOnGhostingWarning: true,
-  notifyOnHighFitLead: true,
-  autoExtractSkills: true,
-  autoPromoteThreshold: 80,
-};
+function loadInitialPreferences(): CRMPreferences {
+  const remote = pb.authStore.model?.crmPreferences;
+  if (pb.authStore.isValid && remote && typeof remote === 'object') {
+    return sanitizePreferencesForStorage(remote as Record<string, unknown>);
+  }
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved) as Record<string, unknown>;
+      const cleaned = sanitizePreferencesForStorage(parsed);
+      if ('telegramBotToken' in parsed) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+      }
+      return cleaned;
+    }
+  } catch {
+    // fallback
+  }
+  return DEFAULT_PREFERENCES;
+}
 
 export function usePreferences() {
-  const [preferences, setPreferences] = useState<CRMPreferences>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        return { ...DEFAULT_PREFERENCES, ...JSON.parse(saved) };
-      }
-    } catch {
-      // fallback
-    }
-    return DEFAULT_PREFERENCES;
-  });
-
+  const [preferences, setPreferences] = useState<CRMPreferences>(loadInitialPreferences);
   const [savedStatus, setSavedStatus] = useState<'saved' | 'saving'>('saved');
+
+  useEffect(() => {
+    return pb.authStore.onChange(() => {
+      const remote = pb.authStore.model?.crmPreferences;
+      if (pb.authStore.isValid && remote && typeof remote === 'object') {
+        const cleaned = sanitizePreferencesForStorage(remote as Record<string, unknown>);
+        setPreferences(cleaned);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+        } catch {
+          // ignore
+        }
+      }
+    });
+  }, []);
+
+  const persistToBackend = useCallback((next: CRMPreferences) => {
+    const userId = pb.authStore.model?.id;
+    if (!isOfflineMode() && pb.authStore.isValid && userId) {
+      void pb
+        .collection('users')
+        .update(userId, { crmPreferences: next })
+        .catch((err) => console.warn('Could not sync preferences to PocketBase:', err));
+    }
+  }, []);
 
   const updatePreferences = useCallback((updates: Partial<CRMPreferences>) => {
     setSavedStatus('saving');
@@ -66,23 +67,25 @@ export function usePreferences() {
       window.dispatchEvent(new CustomEvent('junction_locale_changed', { detail: updates.locale }));
     }
     setPreferences(prev => {
-      const next = { ...prev, ...updates };
+      const next = sanitizePreferencesForStorage({ ...prev, ...updates } as Record<string, unknown>);
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       } catch (err) {
         console.warn('Could not write preferences to localStorage:', err);
       }
+      persistToBackend(next);
       return next;
     });
     setTimeout(() => {
       setSavedStatus('saved');
     }, 400);
-  }, []);
+  }, [persistToBackend]);
 
   const resetPreferences = useCallback(() => {
     setPreferences(DEFAULT_PREFERENCES);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(DEFAULT_PREFERENCES));
-  }, []);
+    persistToBackend(DEFAULT_PREFERENCES);
+  }, [persistToBackend]);
 
   return {
     preferences,

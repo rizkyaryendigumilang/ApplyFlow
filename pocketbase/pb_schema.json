@@ -6,6 +6,40 @@
     "system": true,
     "schema": [
       {
+        "system": false,
+        "id": "users_name",
+        "name": "name",
+        "type": "text",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {
+          "min": 0,
+          "max": 120,
+          "pattern": ""
+        }
+      },
+      {
+        "system": false,
+        "id": "users_avatar",
+        "name": "avatar",
+        "type": "file",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {
+          "maxSelect": 1,
+          "maxSize": 5242880,
+          "mimeTypes": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/svg+xml"
+          ],
+          "thumbs": []
+        }
+      },
+      {
         "id": "displayName",
         "name": "displayName",
         "type": "text",
@@ -141,6 +175,30 @@
           "min": 0,
           "max": 50,
           "pattern": ""
+        }
+      },
+      {
+        "system": false,
+        "id": "users_crmPreferences",
+        "name": "crmPreferences",
+        "type": "json",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {
+          "maxSize": 50000
+        }
+      },
+      {
+        "system": false,
+        "id": "users_customPlatforms",
+        "name": "customPlatforms",
+        "type": "json",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {
+          "maxSize": 50000
         }
       }
     ],
@@ -487,13 +545,14 @@
       "CREATE INDEX idx_app_owner_status ON applications (owner, status)",
       "CREATE INDEX idx_app_owner_followup ON applications (owner, nextFollowUp)",
       "CREATE INDEX idx_app_owner_created ON applications (owner, created)",
-      "CREATE INDEX idx_app_owner_cv ON applications (owner, cvArtifact)"
+      "CREATE INDEX idx_app_owner_cv ON applications (owner, cvArtifact)",
+      "CREATE INDEX idx_app_owner_ext ON applications (owner, externalJobId)"
     ],
-    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id)",
-    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id)",
-    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id)",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id)",
-    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id)"
+    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)",
+    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)"
   },
   {
     "id": "interviews",
@@ -598,12 +657,11 @@
       {
         "id": "meetingLink",
         "name": "meetingLink",
-        "type": "text",
+        "type": "url",
         "required": false,
         "options": {
-          "min": 0,
-          "max": 500,
-          "pattern": ""
+          "exceptDomains": [],
+          "onlyDomains": []
         }
       },
       {
@@ -1130,34 +1188,31 @@
       {
         "id": "linkedinUrl",
         "name": "linkedinUrl",
-        "type": "text",
+        "type": "url",
         "required": false,
         "options": {
-          "min": 0,
-          "max": 255,
-          "pattern": ""
+          "exceptDomains": [],
+          "onlyDomains": []
         }
       },
       {
         "id": "githubUrl",
         "name": "githubUrl",
-        "type": "text",
+        "type": "url",
         "required": false,
         "options": {
-          "min": 0,
-          "max": 255,
-          "pattern": ""
+          "exceptDomains": [],
+          "onlyDomains": []
         }
       },
       {
         "id": "portfolioUrl",
         "name": "portfolioUrl",
-        "type": "text",
+        "type": "url",
         "required": false,
         "options": {
-          "min": 0,
-          "max": 255,
-          "pattern": ""
+          "exceptDomains": [],
+          "onlyDomains": []
         }
       },
       {
@@ -1478,11 +1533,11 @@
       "CREATE INDEX idx_leads_owner_status ON job_leads (owner, status)",
       "CREATE INDEX idx_leads_owner_score ON job_leads (owner, matchScore)"
     ],
-    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
+    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)",
+    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)"
   },
   {
     "id": "gmail_connections",
@@ -1864,17 +1919,34 @@
           "max": 100,
           "noDecimal": true
         }
+      },
+      {
+        "id": "notif_isRead",
+        "name": "isRead",
+        "type": "bool",
+        "required": false,
+        "options": {}
+      },
+      {
+        "id": "notif_readAt",
+        "name": "readAt",
+        "type": "date",
+        "required": false,
+        "options": {
+          "min": "",
+          "max": ""
+        }
       }
     ],
     "indexes": [
       "CREATE INDEX idx_notif_owner_status ON recruitment_notifications (owner, matchStatus)",
       "CREATE UNIQUE INDEX idx_notif_owner_msg ON recruitment_notifications (owner, gmailMessageId) WHERE gmailMessageId != '' AND gmailMessageId IS NOT NULL"
     ],
-    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
+    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)",
+    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)"
   },
   {
     "id": "offers",
@@ -1897,7 +1969,7 @@
         "id": "application",
         "name": "application",
         "type": "relation",
-        "required": true,
+        "required": false,
         "options": {
           "collectionId": "applications",
           "cascadeDelete": true,
@@ -1934,9 +2006,11 @@
         "options": {
           "maxSelect": 1,
           "values": [
+            "Full-time",
+            "Part-time",
+            "Contract",
             "In-house",
-            "Vendor / Outsource",
-            "Contract"
+            "Vendor / Outsource"
           ]
         }
       },
@@ -1949,6 +2023,7 @@
           "maxSelect": 1,
           "values": [
             "Remote",
+            "In-person",
             "Hybrid",
             "On-site"
           ]
@@ -2107,11 +2182,11 @@
       "CREATE INDEX idx_offers_application ON offers (application)",
       "CREATE INDEX idx_offers_status ON offers (owner, status)"
     ],
-    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
-    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
-    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
-    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id"
+    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)",
+    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)"
   },
   {
     "id": "professional_contacts",
@@ -2288,6 +2363,215 @@
     "indexes": [
       "CREATE INDEX idx_contacts_owner ON professional_contacts (owner)",
       "CREATE INDEX idx_contacts_owner_company ON professional_contacts (owner, company)"
+    ],
+    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)",
+    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)",
+    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)"
+  },
+  {
+    "id": "scraped_jobs",
+    "name": "scraped_jobs",
+    "type": "base",
+    "system": false,
+    "schema": [
+      {
+        "id": "owner",
+        "name": "owner",
+        "type": "relation",
+        "required": true,
+        "options": {
+          "collectionId": "_pb_users_auth_",
+          "cascadeDelete": true,
+          "maxSelect": 1
+        }
+      },
+      {
+        "id": "url",
+        "name": "url",
+        "type": "url",
+        "required": true,
+        "options": {
+          "exceptDomains": [],
+          "onlyDomains": []
+        }
+      },
+      {
+        "id": "title",
+        "name": "title",
+        "type": "text",
+        "required": true,
+        "options": {
+          "min": 1,
+          "max": 200,
+          "pattern": "\\S"
+        }
+      },
+      {
+        "id": "company",
+        "name": "company",
+        "type": "text",
+        "required": false,
+        "options": {
+          "min": 0,
+          "max": 120,
+          "pattern": ""
+        }
+      },
+      {
+        "id": "platform",
+        "name": "platform",
+        "type": "text",
+        "required": false,
+        "options": {
+          "min": 0,
+          "max": 60,
+          "pattern": ""
+        }
+      },
+      {
+        "id": "domain",
+        "name": "domain",
+        "type": "text",
+        "required": false,
+        "options": {
+          "min": 0,
+          "max": 120,
+          "pattern": ""
+        }
+      },
+      {
+        "id": "notes",
+        "name": "notes",
+        "type": "text",
+        "required": false,
+        "options": {
+          "min": 0,
+          "max": 2000,
+          "pattern": ""
+        }
+      },
+      {
+        "id": "isSavedToPipeline",
+        "name": "isSavedToPipeline",
+        "type": "bool",
+        "required": false,
+        "options": {}
+      }
+    ],
+    "indexes": [
+      "CREATE INDEX idx_scraped_owner_created ON scraped_jobs (owner, created)",
+      "CREATE UNIQUE INDEX idx_scraped_owner_url ON scraped_jobs (owner, url)"
+    ],
+    "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
+    "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
+    "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id",
+    "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
+  },
+  {
+    "id": "team_members",
+    "name": "team_members",
+    "type": "base",
+    "system": false,
+    "schema": [
+      {
+        "id": "owner",
+        "name": "owner",
+        "type": "relation",
+        "required": true,
+        "options": {
+          "collectionId": "_pb_users_auth_",
+          "cascadeDelete": true,
+          "maxSelect": 1
+        }
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "text",
+        "required": true,
+        "options": {
+          "min": 1,
+          "max": 120,
+          "pattern": "\\S"
+        }
+      },
+      {
+        "id": "email",
+        "name": "email",
+        "type": "email",
+        "required": true,
+        "options": {
+          "exceptDomains": [],
+          "onlyDomains": []
+        }
+      },
+      {
+        "id": "role",
+        "name": "role",
+        "type": "select",
+        "required": true,
+        "options": {
+          "maxSelect": 1,
+          "values": [
+            "Admin",
+            "Candidate",
+            "Career Coach",
+            "Recruiter"
+          ]
+        }
+      },
+      {
+        "id": "status",
+        "name": "status",
+        "type": "select",
+        "required": true,
+        "options": {
+          "maxSelect": 1,
+          "values": [
+            "Active",
+            "Invited",
+            "Suspended"
+          ]
+        }
+      },
+      {
+        "id": "joinedAt",
+        "name": "joinedAt",
+        "type": "date",
+        "required": false,
+        "options": {
+          "min": "",
+          "max": ""
+        }
+      },
+      {
+        "id": "lastInviteSentAt",
+        "name": "lastInviteSentAt",
+        "type": "date",
+        "required": false,
+        "options": {
+          "min": "",
+          "max": ""
+        }
+      },
+      {
+        "id": "notes",
+        "name": "notes",
+        "type": "text",
+        "required": false,
+        "options": {
+          "min": 0,
+          "max": 500,
+          "pattern": ""
+        }
+      }
+    ],
+    "indexes": [
+      "CREATE INDEX idx_team_owner_status ON team_members (owner, status)",
+      "CREATE UNIQUE INDEX idx_team_owner_email ON team_members (owner, email)"
     ],
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",

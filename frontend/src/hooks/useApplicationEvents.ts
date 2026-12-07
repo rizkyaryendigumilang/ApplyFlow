@@ -7,11 +7,15 @@ export function useApplicationEvents(applicationId?: string) {
   const [loading, setLoading] = useState(false);
 
   const fetchEvents = useCallback(async () => {
-    if (isOfflineMode() || !pb.authStore.isValid || !applicationId) return;
+    if (!applicationId || isOfflineMode() || !pb.authStore.isValid) {
+      setEvents([]);
+      return;
+    }
     setLoading(true);
+    setEvents([]);
     try {
       const records = await pb.collection('application_events').getFullList<ApplicationEvent>({
-        filter: `application = "${applicationId}"`,
+        filter: pb.filter('application = {:applicationId}', { applicationId }),
         sort: '-created',
       });
       setEvents(records);

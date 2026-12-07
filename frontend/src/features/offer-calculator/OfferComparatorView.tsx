@@ -25,6 +25,7 @@ import {
   type OfferPackage,
   type PTKPCategory,
 } from '../../lib/thp-calculator';
+import { useOffers, type StoredOfferPackage } from '../../hooks/useOffers';
 import { idr } from '../../lib/utils';
 import { VendorRiskModal } from '../application-detail/VendorRiskModal';
 import { ContractInspectorModal } from './ContractInspectorModal';
@@ -33,14 +34,12 @@ interface OfferComparatorViewProps {
   applications: Application[];
 }
 
-const DEFAULT_OFFERS: OfferPackage[] = [];
-
 export function OfferComparatorView({ applications }: OfferComparatorViewProps) {
-  const [offers, setOffers] = useState<OfferPackage[]>(DEFAULT_OFFERS);
+  const { offers, loading: offersLoading, addOffer, updateOffer, removeOffer } = useOffers();
   const [selectedAuditOffer, setSelectedAuditOffer] = useState<OfferPackage | null>(null);
   const [isContractModalOpen, setIsContractModalOpen] = useState(false);
   const [negotiateOffer, setNegotiateOffer] = useState<OfferPackage | null>(null);
-  const [targetCounterSalary, setTargetCounterSalary] = useState<number>(32000000);
+  const [targetCounterSalary, setTargetCounterSalary] = useState<number>(0);
   const [negotiationTone, setNegotiationTone] = useState<'collaborative' | 'market_firm' | 'competing_offer'>('collaborative');
   const [negotiationLang, setNegotiationLang] = useState<'id' | 'en'>('id');
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -103,36 +102,31 @@ Thank you for your consideration, and I look forward to your thoughts.`;
     }
   }, [negotiateOffer, targetCounterSalary, negotiationTone, negotiationLang]);
 
-  const updateOffer = (id: string, updates: Partial<OfferPackage>) => {
-    setOffers(prev => prev.map(o => (o.id === id ? { ...o, ...updates } : o)));
-  };
-
   const handleAddOffer = () => {
     if (offers.length >= 3) return;
-    const newOffer: OfferPackage = {
-      id: `offer-${Date.now()}`,
-      name: `Offer ${String.fromCharCode(65 + offers.length)}: Custom Opportunity`,
-      company: 'Tech Enterprise Baru',
-      position: 'Staff Systems Engineer',
+    const newOffer: Omit<StoredOfferPackage, 'id'> = {
+      name: `Penawaran ${String.fromCharCode(65 + offers.length)}`,
+      company: '',
+      position: '',
       placementType: 'In-house',
       workMode: 'Remote',
-      baseSalary: 25000000,
-      fixedAllowance: 1000000,
-      onCallAllowance: 2000000,
+      baseSalary: 0,
+      fixedAllowance: 0,
+      onCallAllowance: 0,
       shiftAllowance: 0,
-      wfhAllowance: 1500000,
+      wfhAllowance: 0,
       thrMultiplier: 1.0,
-      bonusMonths: 1.5,
+      bonusMonths: 0,
       hasBpjs: true,
       ptkpCategory: 'TK/0',
       monthlyCommuteCost: 0,
+      status: 'Draft',
     };
-    setOffers(prev => [...prev, newOffer]);
+    void addOffer(newOffer);
   };
 
   const handleRemoveOffer = (id: string) => {
-    if (offers.length <= 1) return;
-    setOffers(prev => prev.filter(o => o.id !== id));
+    void removeOffer(id);
   };
 
   return (
@@ -180,12 +174,20 @@ Thank you for your consideration, and I look forward to your thoughts.`;
       </div>
 
       {/* Main Comparison Grid or Empty State */}
-      {offers.length === 0 ? (
-        <div className="empty-state-card" style={{ padding: '48px 24px', textAlign: 'center', background: '#ffffff', borderRadius: '8px', border: '1px solid #e4e4e7', margin: '16px 0' }}>
-          <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#18181b', marginBottom: '8px' }}>
+      {offersLoading && offers.length === 0 ? (
+        <div className="my-4 rounded-2xl border border-zinc-200/80 dark:border-white/[0.08] bg-white dark:bg-[#131317] p-8 space-y-4">
+          <div className="skeleton h-4 w-40 mx-auto" />
+          <div className="skeleton h-20 w-full rounded-xl" />
+        </div>
+      ) : offers.length === 0 ? (
+        <div className="my-4 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#131317] px-6 py-12 text-center shadow-2xs">
+          <div className="w-11 h-11 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-200 flex items-center justify-center mx-auto mb-3.5">
+            <Scale size={20} />
+          </div>
+          <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100 mb-1.5 tracking-tight">
             Belum Ada Penawaran Kerja Tercatat
           </h3>
-          <p style={{ fontSize: '13px', color: '#71717a', maxWidth: '440px', margin: '0 auto 16px' }}>
+          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto mb-5 leading-relaxed">
             Tambahkan rincian paket penawaran kerja untuk menghitung Take Home Pay (THP) bersih setelah pajak PPh 21 TER 2024 dan potongan BPJS.
           </p>
           <button className="primary compact-btn" onClick={handleAddOffer}>
@@ -201,18 +203,16 @@ Thank you for your consideration, and I look forward to your thoughts.`;
               <div className="offer-card-head">
                 <div>
                   <span className="badge-offer-index">PENAWARAN {String.fromCharCode(65 + index)}</span>
-                  <h3>{pkg.company}</h3>
-                  <p className="offer-role">{pkg.position}</p>
+                  <h3>{pkg.company || 'Perusahaan Baru'}</h3>
+                  <p className="offer-role">{pkg.position || 'Posisi Belum Diisi'}</p>
                 </div>
-                {offers.length > 1 && (
-                  <button
-                    className="delete-offer-btn"
-                    onClick={() => handleRemoveOffer(pkg.id)}
-                    title="Hapus penawaran"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                )}
+                <button
+                  className="delete-offer-btn"
+                  onClick={() => handleRemoveOffer(pkg.id)}
+                  title="Hapus penawaran"
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
 
               {/* Badges for Placement & Mode */}
@@ -285,6 +285,53 @@ Thank you for your consideration, and I look forward to your thoughts.`;
               {/* Interactive Editing Form */}
               <div className="offer-edit-form">
                 <span className="box-title">Parameter Kompensasi</span>
+
+                {applications.length > 0 && (
+                  <label style={{ display: 'block', marginBottom: '10px' }}>
+                    Tautkan Lamaran (Opsional)
+                    <select
+                      value={pkg.application || ''}
+                      onChange={e => {
+                        const appId = e.target.value;
+                        const matched = applications.find(a => a.id === appId);
+                        updateOffer(
+                          pkg.id,
+                          matched
+                            ? { application: matched.id, company: matched.company, position: matched.position }
+                            : { application: '' }
+                        );
+                      }}
+                    >
+                      <option value="">-- Tidak ditautkan (Simulasi mandiri) --</option>
+                      {applications.map(a => (
+                        <option key={a.id} value={a.id}>
+                          {a.company} - {a.position} ({a.status})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <div className="form-row-compact">
+                  <label>
+                    Perusahaan
+                    <input
+                      type="text"
+                      value={pkg.company}
+                      onChange={e => updateOffer(pkg.id, { company: e.target.value })}
+                      placeholder="Nama perusahaan"
+                    />
+                  </label>
+                  <label>
+                    Posisi / Role
+                    <input
+                      type="text"
+                      value={pkg.position}
+                      onChange={e => updateOffer(pkg.id, { position: e.target.value })}
+                      placeholder="Software Engineer"
+                    />
+                  </label>
+                </div>
 
                 <div className="form-row-compact">
                   <label>
@@ -451,7 +498,7 @@ Thank you for your consideration, and I look forward to your thoughts.`;
                 <tr>
                   <th>Aspek Evaluasi</th>
                   {evaluatedOffers.map(o => (
-                    <th key={o.pkg.id}>{o.pkg.company}</th>
+                    <th key={o.pkg.id}>{o.pkg.company || o.pkg.name}</th>
                   ))}
                 </tr>
               </thead>
@@ -526,9 +573,9 @@ Thank you for your consideration, and I look forward to your thoughts.`;
       {/* Modal Script Negosiasi Gaji */}
       {negotiateOffer && (
         <div className="overlay" role="dialog" aria-modal="true" style={{ zIndex: 1050 }}>
-          <div className="modal" style={{ maxWidth: '640px', width: '95vw', background: '#fff' }}>
+          <div className="modal" style={{ maxWidth: '640px', width: '95vw' }}>
             <div className="drawer-head">
-              <span className="eyebrow" style={{ color: '#18181b' }}>
+              <span className="eyebrow" style={{ margin: 0 }}>
                 TACTICAL SALARY COUNTER-OFFER GENERATOR
               </span>
               <button onClick={() => setNegotiateOffer(null)}>
@@ -536,21 +583,21 @@ Thank you for your consideration, and I look forward to your thoughts.`;
               </button>
             </div>
 
-            <h2 style={{ fontSize: '18px', margin: '8px 0 4px' }}>
-              Draf Negosiasi Gaji · {negotiateOffer.company}
+            <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 mt-2 mb-1 tracking-tight">
+              Draf Negosiasi Gaji · {negotiateOffer.company || 'Perusahaan'}
             </h2>
-            <p style={{ margin: '0 0 14px', fontSize: '12px', color: '#686d63' }}>
-              Base awal: <b>{idr(negotiateOffer.baseSalary)}</b>. Atur angka target dan pendekatan komunikasi:
+            <p className="mb-3.5 text-xs text-zinc-500 dark:text-zinc-400">
+              Base awal: <b className="text-zinc-900 dark:text-zinc-100 font-mono">{idr(negotiateOffer.baseSalary)}</b>. Atur angka target dan pendekatan komunikasi:
             </p>
 
             {/* Controls */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '12px' }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
               <div>
-                <label style={{ fontSize: '11px', textTransform: 'uppercase', color: '#888d82' }}>
+                <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1">
                   Target Base Salary (IDR)
                 </label>
-                <div style={{ position: 'relative', marginTop: '4px' }}>
-                  <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', fontWeight: 700, color: '#71717a', fontFamily: 'monospace', pointerEvents: 'none' }}>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-zinc-400 font-mono pointer-events-none">
                     Rp
                   </span>
                   <input
@@ -561,19 +608,18 @@ Thank you for your consideration, and I look forward to your thoughts.`;
                       const digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
                       setTargetCounterSalary(digits === '' ? 0 : parseInt(digits, 10));
                     }}
-                    style={{ width: '100%', padding: '8px 10px 8px 34px', border: '1px solid #dedfd8', fontSize: '13px', fontWeight: 600, fontFamily: 'monospace' }}
+                    className="!pl-9 font-mono font-semibold"
                   />
                 </div>
               </div>
 
               <div>
-                <label style={{ fontSize: '11px', textTransform: 'uppercase', color: '#888d82' }}>
+                <label className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-1">
                   Pendekatan Strategis (Tone)
                 </label>
                 <select
                   value={negotiationTone}
                   onChange={(e) => setNegotiationTone(e.target.value as typeof negotiationTone)}
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', fontSize: '12px' }}
                 >
                   <option value="collaborative">Kolaboratif & Value-Add</option>
                   <option value="market_firm">Benchmark Pasar & Scope</option>
@@ -582,30 +628,18 @@ Thank you for your consideration, and I look forward to your thoughts.`;
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+            <div className="arc-pill-group mb-3">
               <button
                 type="button"
-                className="secondary compact-btn"
+                className={`arc-pill-button ${negotiationLang === 'id' ? 'active' : ''}`}
                 onClick={() => setNegotiationLang('id')}
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  background: negotiationLang === 'id' ? '#202320' : '#f5f5f0',
-                  color: negotiationLang === 'id' ? '#f5f5f0' : '#444840',
-                }}
               >
                 Bahasa Indonesia
               </button>
               <button
                 type="button"
-                className="secondary compact-btn"
+                className={`arc-pill-button ${negotiationLang === 'en' ? 'active' : ''}`}
                 onClick={() => setNegotiationLang('en')}
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  background: negotiationLang === 'en' ? '#202320' : '#f5f5f0',
-                  color: negotiationLang === 'en' ? '#f5f5f0' : '#444840',
-                }}
               >
                 English Formal
               </button>
@@ -615,24 +649,16 @@ Thank you for your consideration, and I look forward to your thoughts.`;
               readOnly
               rows={9}
               value={negotiationDraft}
-              style={{
-                width: '100%',
-                padding: '12px',
-                border: '1px solid #dedfd8',
-                borderRadius: '4px',
-                fontSize: '12px',
-                lineHeight: 1.5,
-                background: '#fcfcf9',
-              }}
+              className="w-full p-3 border border-zinc-200 dark:border-zinc-700/80 rounded-xl bg-zinc-50 dark:bg-zinc-900/60 text-zinc-800 dark:text-zinc-200 text-xs leading-relaxed"
             />
 
             {copyFeedback && (
-              <div style={{ marginTop: '8px', color: '#455928', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <div className="mt-2 text-emerald-600 dark:text-emerald-400 text-xs font-medium flex items-center gap-1.5">
                 <Check size={13} /> {copyFeedback}
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #dedfd8' }}>
+            <div className="flex justify-end gap-2 mt-3 pt-3 border-t border-zinc-200/80 dark:border-zinc-800">
               <button type="button" className="secondary compact-btn" onClick={() => setNegotiateOffer(null)}>
                 Tutup
               </button>
@@ -648,7 +674,6 @@ Thank you for your consideration, and I look forward to your thoughts.`;
                     setCopyFeedback('Gagal menyalin.');
                   }
                 }}
-                style={{ background: '#202320', color: '#f5f5f0' }}
               >
                 <Copy size={13} /> Salin Draf Negosiasi
               </button>

@@ -34,9 +34,11 @@ export const OfferComparatorSnapshotWidget: React.FC<OfferComparatorSnapshotWidg
   }, [applications, offerApps]);
 
   const offerPackages: Array<{ app: Application; thp: ReturnType<typeof calculateTHP> }> = useMemo(() => {
-    const list = offerApps.length > 0 ? offerApps : benchmarkApp ? [benchmarkApp] : [];
+    const list = (offerApps.length > 0 ? offerApps : benchmarkApp ? [benchmarkApp] : []).filter(
+      (app) => (app.salaryMax || app.salaryMin || 0) > 0
+    );
     return list.map((app) => {
-      const salary = app.salaryMax || app.salaryMin || 15000000;
+      const salary = app.salaryMax || app.salaryMin;
       const monthlyBase = app.salaryPeriod === 'annual' ? Math.round(salary / 12) : salary;
       const commuteCost = (app.mode === 'On-site' || app.mode === 'In-person') ? 1200000 : app.mode === 'Hybrid' ? 600000 : 0;
 

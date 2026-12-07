@@ -228,6 +228,8 @@ export type RecruitmentNotification = {
   matchStatus: 'matched' | 'needs_review' | 'unmatched' | 'auto_created' | 'ignored';
   matchedApplication?: string;
   confidence?: number;
+  isRead?: boolean;
+  readAt?: string;
   created?: string;
 };
 
@@ -249,6 +251,8 @@ export type User = {
   lastBriefingAt?: string;
   telegramDeliveryStatus?: string;
   role?: UserRole;
+  crmPreferences?: Record<string, unknown>;
+  customPlatforms?: unknown[];
   created?: string;
   updated?: string;
 };
@@ -256,7 +260,7 @@ export type User = {
 export type OfferRecord = {
   id: string;
   owner?: string;
-  application: string;
+  application?: string;
   company: string;
   position: string;
   placementType?: 'Full-time' | 'Part-time' | 'Contract' | 'In-house' | 'Vendor / Outsource';
@@ -293,6 +297,23 @@ export type ReferralStatus =
   | 'Submitted'
   | 'Interview Secured'
   | 'Declined';
+
+export type TeamMemberRole = 'Admin' | 'Candidate' | 'Career Coach' | 'Recruiter';
+export type TeamMemberStatus = 'Active' | 'Invited' | 'Suspended';
+
+export type TeamMemberRecord = {
+  id: string;
+  owner?: string;
+  name: string;
+  email: string;
+  role: TeamMemberRole;
+  status: TeamMemberStatus;
+  joinedAt?: string;
+  lastInviteSentAt?: string;
+  notes?: string;
+  created?: string;
+  updated?: string;
+};
 
 export type ProfessionalContact = {
   id: string;

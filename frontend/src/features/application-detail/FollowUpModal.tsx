@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Mail,
@@ -36,6 +36,16 @@ export function FollowUpModal({ application, onClose, onLogFollowUp }: FollowUpM
   const [customBody, setCustomBody] = useState<string | null>(null);
   const [isLogging, setIsLogging] = useState(false);
   const [logSuccess, setLogSuccess] = useState(false);
+  const [logError, setLogError] = useState('');
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   const daysWaiting = daysSince(application.sentAt);
 
@@ -51,24 +61,31 @@ export function FollowUpModal({ application, onClose, onLogFollowUp }: FollowUpM
 
   const activeBody = customBody !== null ? customBody : generated.body;
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     const textToCopy = channel === 'email' ? `Subject: ${generated.subject}\n\n${activeBody}` : activeBody;
-    navigator.clipboard.writeText(textToCopy);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setLogError('Gagal menyalin pesan ke clipboard.');
+    }
   };
 
   const handleMarkSent = async () => {
     setIsLogging(true);
+    setLogError('');
     try {
       // Calculate next follow-up in 5 days
       const nextDate = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
       const note = `Follow-up terkirim via ${channel.toUpperCase()} (${tone.replace('_', ' ')}).`;
       await onLogFollowUp?.(application.id, nextDate, note);
       setLogSuccess(true);
-      setTimeout(() => {
+      closeTimerRef.current = window.setTimeout(() => {
         onClose();
       }, 1200);
+    } catch (err) {
+      setLogError(err instanceof Error ? err.message : 'Gagal mencatat follow-up. Silakan coba lagi.');
     } finally {
       setIsLogging(false);
     }
@@ -80,7 +97,15 @@ export function FollowUpModal({ application, onClose, onLogFollowUp }: FollowUpM
   }, [application.contact, generated.subject, activeBody]);
 
   return (
-    <div className="overlay">
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Follow-Up Generator"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="modal followup-modal">
         <div className="drawer-head">
           <div className="modal-title-with-badge">
@@ -195,6 +220,23 @@ export function FollowUpModal({ application, onClose, onLogFollowUp }: FollowUpM
             ))}
           </div>
         </div>
+
+        {logError && (
+          <div
+            role="alert"
+            style={{
+              marginTop: 12,
+              padding: '8px 12px',
+              borderRadius: 8,
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#b91c1c',
+              fontSize: 12,
+            }}
+          >
+            {logError}
+          </div>
+        )}
 
         {logSuccess && (
           <div className="feedback-banner ok" style={{ marginTop: 12 }}>

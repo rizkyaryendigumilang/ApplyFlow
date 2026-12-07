@@ -9,6 +9,7 @@ import {
   Trash2,
   X,
   FileCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { useRecruitmentNotifications } from '../../hooks/useRecruitmentNotifications';
@@ -33,8 +34,14 @@ export function RecruitmentInboxView({
     loading,
     updateGmailSetting,
     processRawNotificationText,
+    markNotificationRead,
     deleteNotification,
+    connectGmailWithOAuth,
+    triggerGmailSync,
   } = useRecruitmentNotifications();
+  const isGmailConnected = Boolean(
+    gmailConnection.email && !gmailConnection.id.startsWith('gmail-conn-')
+  );
 
   const { addEvent } = useApplicationEvents();
 
@@ -77,10 +84,6 @@ export function RecruitmentInboxView({
     }
   };
 
-  const handleSampleFill = (sample: string) => {
-    setPasteText(sample);
-  };
-
   return (
     <div className="space-y-6">
       {/* Header & Gmail Connection Card */}
@@ -98,10 +101,15 @@ export function RecruitmentInboxView({
             </span>
           </div>
           <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-            Connected Account: <b className="text-zinc-900 dark:text-zinc-100 font-medium">{gmailConnection.email}</b> · Last
-            Synced:{' '}
+            Connected Account:{' '}
+            <b className="text-zinc-900 dark:text-zinc-100 font-medium">
+              {gmailConnection.email || 'Belum terhubung'}
+            </b>{' '}
+            · Last Synced:{' '}
             <span className="font-mono text-zinc-700 dark:text-zinc-300">
-              {new Date(gmailConnection.lastSyncedAt || Date.now()).toLocaleTimeString('id-ID')}
+              {gmailConnection.lastSyncedAt
+                ? new Date(gmailConnection.lastSyncedAt).toLocaleTimeString('id-ID')
+                : '-'}
             </span>{' '}
             · Auto-Create Applications:{' '}
             <b className={cn("font-medium", gmailConnection.autoCreateApplication ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-400")}>
@@ -110,7 +118,7 @@ export function RecruitmentInboxView({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5" aria-busy={loading}>
           <label className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
             <input
               type="checkbox"
@@ -120,6 +128,38 @@ export function RecruitmentInboxView({
             />
             <span className="text-xs font-medium">Auto-create on discovery</span>
           </label>
+
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={async () => {
+              setIsProcessing(true);
+              setMessage(null);
+              try {
+                if (isGmailConnected) {
+                  const res = await triggerGmailSync();
+                  setMessage(
+                    `Gmail Sync selesai: ${res.syncedCount} notifikasi baru (${res.matchedCount} cocok ke pipeline, ${res.createdCount} auto-created).`
+                  );
+                } else {
+                  const res = await connectGmailWithOAuth();
+                  setMessage(
+                    `Terhubung ke ${res.connection.email}. ${res.syncedCount || 0} email disinkronkan.`
+                  );
+                }
+              } catch (err: unknown) {
+                setMessage(
+                  err instanceof Error ? err.message : 'Gagal sinkronisasi Gmail OAuth.'
+                );
+              } finally {
+                setIsProcessing(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 shadow-2xs hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={isProcessing ? 'animate-spin' : ''} />
+            {isGmailConnected ? 'Sync Gmail' : 'Hubungkan Gmail'}
+          </button>
 
           <button
             onClick={() => setIsIngestModalOpen(true)}
@@ -180,7 +220,12 @@ export function RecruitmentInboxView({
           return (
             <div
               key={item.id}
-              className="rounded-lg border border-zinc-200/90 bg-white p-4 shadow-2xs hover:border-zinc-300 dark:border-zinc-800 dark:bg-[#18181b] flex flex-wrap items-center justify-between gap-4 transition-colors"
+              className={cn(
+                "rounded-lg border bg-white p-4 shadow-2xs hover:border-zinc-300 dark:bg-[#18181b] flex flex-wrap items-center justify-between gap-4 transition-colors",
+                item.isRead
+                  ? "border-zinc-200/70 opacity-80 dark:border-zinc-800/70"
+                  : "border-zinc-300 dark:border-zinc-700"
+              )}
             >
               <div className="flex flex-col gap-1.5 flex-1 min-w-[280px]">
                 <div className="flex items-center gap-2.5 flex-wrap">
@@ -232,9 +277,21 @@ export function RecruitmentInboxView({
               </div>
 
               <div className="flex items-center gap-2">
+                {!item.isRead && (
+                  <button
+                    onClick={() => void markNotificationRead(item.id)}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 transition-colors"
+                    title="Tandai sudah dibaca"
+                  >
+                    <CheckCircle2 size={12} /> Dibaca
+                  </button>
+                )}
                 {matchedApp && (
                   <button
-                    onClick={() => onSelectApplication(matchedApp)}
+                    onClick={() => {
+                      if (!item.isRead) void markNotificationRead(item.id);
+                      onSelectApplication(matchedApp);
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 transition-colors"
                   >
                     Open Application <ExternalLink size={12} />
@@ -299,35 +356,6 @@ export function RecruitmentInboxView({
                   className="w-full rounded-md border border-zinc-200 bg-white p-3 font-mono text-xs text-zinc-900 focus:border-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
                   required
                 />
-              </div>
-
-              {/* Sample Quick Buttons */}
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs text-zinc-400">Quick test samples:</span>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSampleFill(
-                        'PT Lintas Media Danawa telah melihat lamaranmu untuk DevOps Engineer'
-                      )
-                    }
-                    className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
-                  >
-                    Viewed: PT Lintas Media Danawa
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSampleFill(
-                        'Undangan Interview: Site Reliability Engineer di Tokopedia'
-                      )
-                    }
-                    className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
-                  >
-                    Interview: Tokopedia SRE
-                  </button>
-                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2.5 mt-3 pt-3.5 border-t border-zinc-200 dark:border-zinc-800">

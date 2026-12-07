@@ -9,8 +9,37 @@ const junctionUserScopedCollections = [
   "application_events",
   "recruitment_notifications",
   "offers",
-  "professional_contacts"
+  "professional_contacts",
+  "scraped_jobs",
+  "team_members"
 ];
+
+function junctionRefreshCvMetrics(dao, cvId, overrides) {
+  if (!cvId) return;
+  try {
+    const artifact = dao.findRecordById("cv_artifacts", cvId);
+    if (!artifact) return;
+    const apps = dao.findRecordsByFilter("applications", "cvArtifact = {:id}", "", 0, 0, { id: cvId });
+    let applicationCount = overrides && overrides.addStatus ? 1 : 0;
+    let responseCount = overrides && overrides.addStatus && ["Screening", "Interview", "Offer"].indexOf(overrides.addStatus) >= 0 ? 1 : 0;
+    let offerCount = overrides && overrides.addStatus === "Offer" ? 1 : 0;
+
+    apps.forEach((record) => {
+      if (overrides && overrides.skipAppId && record.id === overrides.skipAppId) return;
+      const status = (overrides && overrides.replaceAppId === record.id && overrides.replaceStatus)
+        ? overrides.replaceStatus
+        : record.getString("status");
+      applicationCount += 1;
+      if (["Screening", "Interview", "Offer"].indexOf(status) >= 0) responseCount += 1;
+      if (status === "Offer") offerCount += 1;
+    });
+
+    artifact.set("applications", applicationCount);
+    artifact.set("responses", responseCount);
+    artifact.set("offers", offerCount);
+    dao.saveRecord(artifact);
+  } catch (_) {}
+}
 
 globalThis.junctionGetEncryptionKey = function() {
   const envKey = $os.getenv("ENCRYPTION_KEY") || $os.getenv("TELEGRAM_BOT_TOKEN");
@@ -32,6 +61,23 @@ globalThis.junctionGetEncryptionKey = function() {
 
 function junctionGetEncryptionKey() {
   return globalThis.junctionGetEncryptionKey();
+}
+
+function junctionEncryptToken(token) {
+  if (!token || token.startsWith("enc:")) return token;
+  return "enc:" + $security.encrypt(token, junctionGetEncryptionKey());
+}
+
+function junctionDecryptToken(stored) {
+  if (!stored) return "";
+  if (stored.startsWith("enc:")) {
+    try {
+      return $security.decrypt(stored.slice(4), junctionGetEncryptionKey());
+    } catch (_) {
+      return "";
+    }
+  }
+  return stored;
 }
 
 onRecordBeforeCreateRequest((e) => {
@@ -165,25 +211,7 @@ onRecordBeforeCreateRequest((e) => {
     if (min > 0 && max > 0 && max < min) throw new BadRequestError("salaryMax must be greater than or equal to salaryMin");
     const artifactId = e.record.getString("cvArtifact");
     if (artifactId) {
-      try {
-        const dao = $app.dao();
-        const artifact = dao.findRecordById("cv_artifacts", artifactId);
-        if (artifact) {
-          const applications = dao.findRecordsByFilter("applications", "cvArtifact = {:id}", "", 0, 0, { id: artifactId });
-          let applicationCount = 1;
-          let responseCount = ["Screening", "Interview", "Offer"].indexOf(e.record.getString("status")) >= 0 ? 1 : 0;
-          let offerCount = e.record.getString("status") === "Offer" ? 1 : 0;
-          applications.forEach((record) => {
-            applicationCount += 1;
-            if (["Screening", "Interview", "Offer"].indexOf(record.getString("status")) >= 0) responseCount += 1;
-            if (record.getString("status") === "Offer") offerCount += 1;
-          });
-          artifact.set("applications", applicationCount);
-          artifact.set("responses", responseCount);
-          artifact.set("offers", offerCount);
-          dao.saveRecord(artifact);
-        }
-      } catch (_) {}
+      junctionRefreshCvMetrics($app.dao(), artifactId, { addStatus: e.record.getString("status") });
     }
   }
   if (e.collection.name === "application_events") {
@@ -416,110 +444,56 @@ onRecordBeforeUpdateRequest((e) => {
     const min = e.record.getInt("salaryMin");
     const max = e.record.getInt("salaryMax");
     if (min > 0 && max > 0 && max < min) throw new BadRequestError("salaryMax must be greater than or equal to salaryMin");
+    const prevArtifactId = original ? original.getString("cvArtifact") : "";
     const artifactId = e.record.getString("cvArtifact");
+    const dao = $app.dao();
+    if (prevArtifactId && prevArtifactId !== artifactId) {
+      junctionRefreshCvMetrics(dao, prevArtifactId, { skipAppId: e.record.id });
+    }
     if (artifactId) {
-      try {
-        const dao = $app.dao();
-        const artifact = dao.findRecordById("cv_artifacts", artifactId);
-        if (artifact) {
-          const applications = dao.findRecordsByFilter("applications", "cvArtifact = {:id}", "", 0, 0, { id: artifactId });
-          let applicationCount = 0;
-          let responseCount = 0;
-          let offerCount = 0;
-          applications.forEach((record) => {
-            const status = record.id === e.record.id ? e.record.getString("status") : record.getString("status");
-            applicationCount += 1;
-            if (["Screening", "Interview", "Offer"].indexOf(status) >= 0) responseCount += 1;
-            if (status === "Offer") offerCount += 1;
-          });
-          artifact.set("applications", applicationCount);
-          artifact.set("responses", responseCount);
-          artifact.set("offers", offerCount);
-          dao.saveRecord(artifact);
-        }
-      } catch (_) {}
+      junctionRefreshCvMetrics(dao, artifactId, {
+        addStatus: prevArtifactId !== artifactId ? e.record.getString("status") : "",
+        replaceAppId: e.record.id,
+        replaceStatus: e.record.getString("status"),
+      });
     }
   }
 }, ...junctionUserScopedCollections);
 
-// Zero-Token Leakage: Encrypt Telegram bot token before saving to users
-onRecordBeforeCreateRequest((e) => {
-  if (e.collection.name === "users" || e.collection.id === "_pb_users_auth_") {
-    const tgToken = e.record.getString("telegramBotToken");
-    if (tgToken && !tgToken.startsWith("enc:")) {
-      const raw = $os.getenv("ENCRYPTION_KEY") || $os.getenv("TELEGRAM_BOT_TOKEN") || "jobtracker-secret-salt-key-default";
-      const key = $security.sha256(raw).slice(0, 32);
-      e.record.set("telegramBotToken", "enc:" + $security.encrypt(tgToken, key));
-    }
-  }
-});
-
-onRecordBeforeUpdateRequest((e) => {
-  if (e.collection.name === "users" || e.collection.id === "_pb_users_auth_") {
-    const tgToken = e.record.getString("telegramBotToken");
-    if (tgToken && !tgToken.startsWith("enc:")) {
-      const raw = $os.getenv("ENCRYPTION_KEY") || $os.getenv("TELEGRAM_BOT_TOKEN") || "jobtracker-secret-salt-key-default";
-      const key = $security.sha256(raw).slice(0, 32);
-      e.record.set("telegramBotToken", "enc:" + $security.encrypt(tgToken, key));
-    }
-  }
-});
+// Zero-Token Leakage: Encrypt Telegram bot token before saving to users and sanitize all auth/record HTTP responses
 
 // P0: Refresh CV metrics after application delete
 onRecordAfterDeleteRequest((e) => {
   const artifactId = e.record.getString("cvArtifact");
   if (artifactId) {
-    try {
-      const dao = $app.dao();
-      const artifact = dao.findRecordById("cv_artifacts", artifactId);
-      if (artifact) {
-        const applications = dao.findRecordsByFilter("applications", "cvArtifact = {:id}", "", 0, 0, { id: artifactId });
-        let applicationCount = 0;
-        let responseCount = 0;
-        let offerCount = 0;
-        applications.forEach((record) => {
-          if (record.id !== e.record.id) {
-            applicationCount += 1;
-            const status = record.getString("status");
-            if (["Screening", "Interview", "Offer"].indexOf(status) >= 0) responseCount += 1;
-            if (status === "Offer") offerCount += 1;
-          }
-        });
-        artifact.set("applications", applicationCount);
-        artifact.set("responses", responseCount);
-        artifact.set("offers", offerCount);
-        dao.saveRecord(artifact);
-      }
-    } catch (_) {}
+    junctionRefreshCvMetrics($app.dao(), artifactId, { skipAppId: e.record.id });
   }
 }, ...junctionUserScopedCollections);
 
-// 1. Koleksi users: Otomasi preferensi & Zero-Token Leakage encryption
+// 1. Koleksi users: Otomasi preferensi, blokir self-escalation role, & enkripsi token AES-256
 onRecordBeforeCreateRequest((e) => {
-  const rawKey = $os.getenv("ENCRYPTION_KEY") || $os.getenv("TELEGRAM_BOT_TOKEN") || "jobtracker-secret-salt-key-default";
-  const key = $security.sha256(rawKey).slice(0, 32);
+  if (!e.auth || e.auth.collection().name !== "_superusers") {
+    e.record.set("role", "candidate");
+  }
   const token = e.record.getString("telegramBotToken");
   if (token && !token.startsWith("enc:")) {
-    try {
-      e.record.set("telegramBotToken", "enc:" + $security.encrypt(token, key));
-    } catch (_) {}
+    e.record.set("telegramBotToken", junctionEncryptToken(token));
   }
   if (!e.record.getInt("briefingHour")) e.record.set("briefingHour", 8);
   if (!e.record.getString("timezone")) e.record.set("timezone", "Asia/Jakarta");
 }, "users");
 
 onRecordBeforeUpdateRequest((e) => {
-  const rawKey = $os.getenv("ENCRYPTION_KEY") || $os.getenv("TELEGRAM_BOT_TOKEN") || "jobtracker-secret-salt-key-default";
-  const key = $security.sha256(rawKey).slice(0, 32);
   let original = null;
   try { original = $app.dao().findRecordById("users", e.record.id); } catch (_) {}
+  if (!e.auth || e.auth.collection().name !== "_superusers") {
+    e.record.set("role", (original && original.getString("role")) || "candidate");
+  }
   const token = e.record.getString("telegramBotToken");
   if (token === "[CONFIGURED]" && original) {
     e.record.set("telegramBotToken", original.getString("telegramBotToken"));
   } else if (token && (!original || token !== original.getString("telegramBotToken")) && !token.startsWith("enc:")) {
-    try {
-      e.record.set("telegramBotToken", "enc:" + $security.encrypt(token, key));
-    } catch (_) {}
+    e.record.set("telegramBotToken", junctionEncryptToken(token));
   }
 }, "users");
 
@@ -544,7 +518,7 @@ onRecordsListRequest((e) => {
 onRecordViewRequest((e) => {
   if (e.record && (!e.auth || e.auth.collection().name !== "_superusers")) {
     const tg = e.record.getString("telegramBotToken");
-    if (tg) e.record.set("telegramBotToken", "[CONFIGURED]");
+    e.record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
   }
 }, "users");
 
@@ -552,24 +526,486 @@ onRecordsListRequest((e) => {
   if (e.records && (!e.auth || e.auth.collection().name !== "_superusers")) {
     e.records.forEach((record) => {
       const tg = record.getString("telegramBotToken");
-      if (tg) record.set("telegramBotToken", "[CONFIGURED]");
+      record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
     });
   }
 }, "users");
 
-// P2: Background Periodic Sweep for Recruitment Sync
+onRecordAuthRequest((e) => {
+  if (e.record) {
+    const tg = e.record.getString("telegramBotToken");
+    e.record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
+  }
+}, "users");
+
+// P2: Server-Side Recruitment Email Parser, Token Refresh, & Gmail REST API Sync
+function junctionParseRecruitmentEmail(subject, snippet, fromHeader) {
+  const cleanSubject = String(subject || "").trim().slice(0, 500);
+  const cleanSnippet = String(snippet || "").trim().slice(0, 1500);
+  const fromLower = String(fromHeader || "").toLowerCase();
+  const combined = (cleanSubject + "\n" + cleanSnippet).slice(0, 4000);
+
+  let platform = "email";
+  if (fromLower.includes("jobstreet") || /jobstreet/i.test(combined)) platform = "jobstreet";
+  else if (fromLower.includes("linkedin") || /linkedin/i.test(combined)) platform = "linkedin";
+  else if (fromLower.includes("glints") || /glints/i.test(combined)) platform = "glints";
+  else if (fromLower.includes("indeed") || /indeed/i.test(combined)) platform = "indeed";
+  else if (fromLower.includes("kalibrr") || /kalibrr/i.test(combined)) platform = "kalibrr";
+
+  let m = cleanSubject.match(/^(?:.*?(?:subject|subjek):\s*)?(.*?)\s+telah\s+melihat\s+lamaranmu\s+untuk\s+(.*?)$/i);
+  if (m) {
+    return { platform, company: m[1].trim(), position: m[2].trim(), eventType: "employer_viewed", confidence: 95 };
+  }
+
+  m = cleanSubject.match(/^(?:.*?(?:subject|subjek):\s*)?(.*?)\s+viewed\s+your\s+application\s+for\s+(.*?)$/i);
+  if (m) {
+    return { platform, company: m[1].trim(), position: m[2].trim(), eventType: "employer_viewed", confidence: 95 };
+  }
+
+  m = cleanSubject.match(/application\s+for\s+(.*?)\s+at\s+(.*?)\s+(?:was|has\s+been)\s+viewed/i);
+  if (m) {
+    return { platform, company: m[2].trim(), position: m[1].trim(), eventType: "employer_viewed", confidence: 95 };
+  }
+
+  m = cleanSubject.match(/undangan\s+(?:interview|wawancara).*?di\s+(.*?)\s+untuk\s+(.*?)$/i) ||
+      cleanSubject.match(/(?:interview\s+invitation|undangan\s+interview)\s*[-:]?\s*(.*?)\s*[-–]\s*(.*?)$/i);
+  if (m) {
+    return { platform, company: m[1].trim(), position: m[2].trim(), eventType: "interview_invited", confidence: 90 };
+  }
+
+  m = cleanSubject.match(/(?:lamaranmu\s+untuk\s+(.*?)\s+di\s+(.*?)\s+berhasil\s+dikirim|application\s+received\s+for\s+(.*?)\s+at\s+(.*?))$/i);
+  if (m) {
+    return { platform, company: (m[2] || m[4]).trim(), position: (m[1] || m[3]).trim(), eventType: "application_submitted", confidence: 90 };
+  }
+
+  let eventType = "recruiter_contacted";
+  if (/interview|wawancara/i.test(combined)) eventType = "interview_invited";
+  else if (/tidak\s*lolos|regret\s*to\s*inform|unsuccessful|rejected/i.test(combined)) eventType = "rejection_received";
+  else if (/offer\s+letter|offering|penawaran\s+kerja/i.test(combined)) eventType = "offer_received";
+  else if (/viewed|dilihat|melihat\s+lamaran/i.test(combined)) eventType = "employer_viewed";
+  else if (/screening|psikotes|assessment|technical\s+test/i.test(combined)) eventType = "assessment_received";
+
+  let company = "";
+  let position = "";
+  const atMatch = cleanSubject.match(/(?:for|untuk)\s+(.*?)\s+(?:at|di)\s+(.*?)$/i);
+  if (atMatch) {
+    position = atMatch[1].trim().slice(0, 120);
+    company = atMatch[2].trim().slice(0, 120);
+  }
+  if (!company) {
+    const dashParts = cleanSubject.split(/\s+[-|]\s+/).map((s) => s.trim()).filter(Boolean);
+    if (dashParts.length >= 2) {
+      company = dashParts[0].slice(0, 120);
+      position = dashParts[1].slice(0, 120);
+    }
+  }
+  if (!company) company = platform !== "email" ? platform.toUpperCase() + " Alert" : "Recruitment Email";
+  if (!position) position = cleanSubject.slice(0, 120) || "Posisi Rekrutmen";
+
+  return {
+    platform,
+    company,
+    position,
+    eventType,
+    confidence: 65,
+  };
+}
+
+function junctionRefreshGmailAccessToken(dao, conn) {
+  const existingAccess = junctionDecryptToken(conn.getString("accessToken"));
+  const expiryStr = conn.getString("tokenExpiry");
+  const isExpired = expiryStr ? new Date(expiryStr).getTime() <= Date.now() + 60000 : false;
+  if (existingAccess && !isExpired) {
+    return existingAccess;
+  }
+
+  const refreshToken = junctionDecryptToken(conn.getString("refreshToken"));
+  const clientId = $os.getenv("GOOGLE_OAUTH_CLIENT_ID");
+  const clientSecret = $os.getenv("GOOGLE_OAUTH_CLIENT_SECRET");
+  if (!refreshToken || !clientId || !clientSecret) {
+    return existingAccess;
+  }
+
+  try {
+    const formBody =
+      "client_id=" + encodeURIComponent(clientId) +
+      "&client_secret=" + encodeURIComponent(clientSecret) +
+      "&refresh_token=" + encodeURIComponent(refreshToken) +
+      "&grant_type=refresh_token";
+    const res = $http.send({
+      method: "POST",
+      url: "https://oauth2.googleapis.com/token",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: formBody,
+      timeout: 15,
+    });
+    if (res.statusCode >= 200 && res.statusCode < 300 && res.json && res.json.access_token) {
+      const nextAccess = String(res.json.access_token);
+      const expiresIn = Number(res.json.expires_in || 3500);
+      conn.set("accessToken", junctionEncryptToken(nextAccess));
+      conn.set("tokenExpiry", new Date(Date.now() + expiresIn * 1000).toISOString());
+      dao.saveRecord(conn);
+      return nextAccess;
+    }
+  } catch (err) {
+    console.log("gmail-token-refresh-error", String(err));
+  }
+  return existingAccess;
+}
+
+function junctionSyncGmailConnection(dao, conn) {
+  const ownerId = conn.getString("owner");
+  const accessToken = junctionRefreshGmailAccessToken(dao, conn);
+  if (!accessToken) {
+    return { syncedCount: 0, matchedCount: 0, createdCount: 0, skippedReason: "missing_access_token" };
+  }
+
+  const query = encodeURIComponent("from:(jobstreet OR linkedin OR glints OR indeed OR kalibrr OR greenhouse OR lever) newer_than:14d");
+  const listRes = $http.send({
+    method: "GET",
+    url: "https://gmail.googleapis.com/gmail/v1/users/me/messages?q=" + query + "&maxResults=15",
+    headers: { Authorization: "Bearer " + accessToken },
+    timeout: 20,
+  });
+
+  if (listRes.statusCode === 401 || listRes.statusCode === 403) {
+    conn.set("syncStatus", "failed");
+    dao.saveRecord(conn);
+    throw new BadRequestError("Gmail OAuth token kedaluwarsa atau kurang izin gmail.readonly (HTTP " + listRes.statusCode + "). Silakan hubungkan ulang Gmail.");
+  }
+  if (listRes.statusCode < 200 || listRes.statusCode >= 300) {
+    throw new BadRequestError("Gmail API error HTTP " + listRes.statusCode);
+  }
+
+  const messages = (listRes.json && Array.isArray(listRes.json.messages)) ? listRes.json.messages : [];
+  const autoCreate = conn.getBool("autoCreateApplication");
+  const userApps = dao.findRecordsByFilter("applications", "owner = {:owner}", "-updated", 200, 0, { owner: ownerId });
+  const notifsCol = dao.findCollectionByNameOrId("recruitment_notifications");
+  const eventsCol = dao.findCollectionByNameOrId("application_events");
+  const appsCol = dao.findCollectionByNameOrId("applications");
+
+  let syncedCount = 0;
+  let matchedCount = 0;
+  let createdCount = 0;
+  let latestId = conn.getString("lastHistoryId");
+
+  messages.forEach((m) => {
+    if (!m || !m.id) return;
+    const msgId = String(m.id);
+    const exists = dao.findRecordsByFilter(
+      "recruitment_notifications",
+      "owner = {:owner} && gmailMessageId = {:msgId}",
+      "",
+      1,
+      0,
+      { owner: ownerId, msgId: msgId }
+    );
+    if (exists.length > 0) return;
+
+    const msgRes = $http.send({
+      method: "GET",
+      url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(msgId) + "?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Date",
+      headers: { Authorization: "Bearer " + accessToken },
+      timeout: 15,
+    });
+    if (msgRes.statusCode < 200 || msgRes.statusCode >= 300 || !msgRes.json) return;
+
+    const payloadHeaders = (msgRes.json.payload && Array.isArray(msgRes.json.payload.headers)) ? msgRes.json.payload.headers : [];
+    const headerMap = {};
+    payloadHeaders.forEach((h) => {
+      if (h && h.name) headerMap[String(h.name).toLowerCase()] = String(h.value || "");
+    });
+    const subject = headerMap["subject"] || "";
+    const fromHeader = headerMap["from"] || "";
+    const snippet = String(msgRes.json.snippet || "").slice(0, 500);
+    if (!subject && !snippet) return;
+
+    const parsed = junctionParseRecruitmentEmail(subject, snippet, fromHeader);
+    const normComp = parsed.company.toLowerCase().replace(/^(pt|cv)\b\s*/i, "").trim();
+    const normPos = parsed.position.toLowerCase().trim();
+
+    let matchedApp = null;
+    for (let i = 0; i < userApps.length; i++) {
+      const a = userApps[i];
+      const ac = a.getString("company").toLowerCase().replace(/^(pt|cv)\b\s*/i, "").trim();
+      const ap = a.getString("position").toLowerCase().trim();
+      if (ac && ap && (ac.includes(normComp) || normComp.includes(ac)) && (ap.includes(normPos) || normPos.includes(ap))) {
+        matchedApp = a;
+        break;
+      }
+    }
+
+    let matchStatus = "unmatched";
+    let matchedAppId = "";
+
+    if (matchedApp) {
+      matchStatus = "matched";
+      matchedAppId = matchedApp.id;
+      matchedCount += 1;
+    } else if (autoCreate && parsed.confidence >= 80) {
+      try {
+        const newApp = new Record(appsCol);
+        newApp.set("owner", ownerId);
+        newApp.set("company", parsed.company.slice(0, 120));
+        newApp.set("position", parsed.position.slice(0, 160));
+        newApp.set("location", "");
+        newApp.set("type", "In-house");
+        newApp.set("mode", "Hybrid");
+        newApp.set("salaryMin", 0);
+        newApp.set("salaryMax", 0);
+        newApp.set("salaryPeriod", "monthly");
+        newApp.set("status", parsed.eventType === "interview_invited" ? "Interview" : parsed.eventType === "employer_viewed" ? "Viewed" : "Applied");
+        newApp.set("sentAt", new Date().toISOString().slice(0, 10));
+        newApp.set("jobSource", parsed.platform === "jobstreet" ? "JobStreet" : parsed.platform === "linkedin" ? "LinkedIn" : "Other");
+        newApp.set("applicationMethod", "Email");
+        newApp.set("autoCreated", true);
+        newApp.set("needsReview", true);
+        newApp.set("notes", "Auto-synced from Gmail: " + subject.slice(0, 200));
+        dao.saveRecord(newApp);
+        userApps.unshift(newApp);
+        matchedApp = newApp;
+        matchedAppId = newApp.id;
+        matchStatus = "auto_created";
+        createdCount += 1;
+      } catch (createErr) {
+        console.log("gmail-auto-create-app-error", String(createErr));
+        matchStatus = "needs_review";
+      }
+    }
+
+    if (matchedAppId) {
+      try {
+        const ev = new Record(eventsCol);
+        ev.set("owner", ownerId);
+        ev.set("application", matchedAppId);
+        ev.set("eventType", parsed.eventType);
+        ev.set("eventAt", new Date().toISOString());
+        ev.set("receivedAt", new Date().toISOString());
+        ev.set("sourcePlatform", parsed.platform);
+        ev.set("gmailMessageId", msgId);
+        ev.set("gmailThreadId", String(msgRes.json.threadId || ""));
+        ev.set("rawSubject", subject.slice(0, 240));
+        ev.set("evidenceSnippet", snippet);
+        dao.saveRecord(ev);
+
+        if (matchedApp) {
+          const rank = { "Wishlist": 0, "Applied": 1, "Viewed": 2, "Screening": 3, "Interview": 4, "Offer": 5 };
+          const curStatus = matchedApp.getString("status");
+          const curRank = rank[curStatus] !== undefined ? rank[curStatus] : -1;
+          let nextStatus = null;
+          if (parsed.eventType === "employer_viewed" && curRank <= 1) nextStatus = "Viewed";
+          else if ((parsed.eventType === "recruiter_contacted" || parsed.eventType === "screening_started" || parsed.eventType === "assessment_received") && curRank < 3) nextStatus = "Screening";
+          else if (parsed.eventType === "interview_invited" && curRank < 4) nextStatus = "Interview";
+          else if (parsed.eventType === "offer_received") nextStatus = "Offer";
+          else if (parsed.eventType === "rejection_received" && curStatus !== "Offer") nextStatus = "Rejected";
+          if (nextStatus && nextStatus !== curStatus) {
+            matchedApp.set("status", nextStatus);
+            dao.saveRecord(matchedApp);
+          }
+        }
+      } catch (evErr) {
+        console.log("gmail-event-error", String(evErr));
+      }
+    }
+
+    const notif = new Record(notifsCol);
+    notif.set("owner", ownerId);
+    notif.set("gmailMessageId", msgId);
+    notif.set("platform", parsed.platform);
+    notif.set("extractedCompany", parsed.company);
+    notif.set("extractedPosition", parsed.position);
+    notif.set("extractedEventType", parsed.eventType);
+    notif.set("rawSubject", subject.slice(0, 240));
+    notif.set("evidenceSnippet", snippet || subject);
+    notif.set("matchStatus", matchStatus);
+    if (matchedAppId) notif.set("matchedApplication", matchedAppId);
+    notif.set("confidence", parsed.confidence);
+    notif.set("isRead", false);
+    dao.saveRecord(notif);
+    syncedCount += 1;
+    latestId = msgId;
+  });
+
+  conn.set("syncStatus", "idle");
+  conn.set("lastSyncedAt", new Date().toISOString());
+  if (latestId) conn.set("lastHistoryId", latestId);
+  dao.saveRecord(conn);
+
+  return { syncedCount, matchedCount, createdCount };
+}
+
 cronAdd("recruitment_sync_sweep", "*/15 * * * *", () => {
   try {
     const dao = $app.dao();
-    const conns = dao.findRecordsByFilter("gmail_connections", "syncStatus = 'idle'", "-updated", 10, 0);
+    const conns = dao.findRecordsByFilter("gmail_connections", "syncStatus = 'idle'", "-updated", 20, 0);
     conns.forEach((conn) => {
-      conn.set("lastSyncedAt", new Date().toISOString());
-      dao.saveRecord(conn);
+      try {
+        junctionSyncGmailConnection(dao, conn);
+      } catch (syncErr) {
+        console.log("cron-gmail-sync-conn-error", String(syncErr));
+      }
     });
   } catch (err) {
     console.log("cron-recruitment-sync-error", String(err));
   }
 });
+
+routerAdd("POST", "/api/junction/gmail/connect", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  const bodyData = (reqInfo && reqInfo.data) || {};
+  const email = String(bodyData.email || user.getString("email") || "").trim();
+  const accessToken = String(bodyData.accessToken || "").trim();
+  const refreshToken = String(bodyData.refreshToken || "").trim();
+  const tokenExpiry = String(bodyData.tokenExpiry || "").trim();
+  const autoCreate = bodyData.autoCreateApplication !== undefined ? Boolean(bodyData.autoCreateApplication) : true;
+
+  if (!email) throw new BadRequestError("email is required.");
+  if (!accessToken && !refreshToken) {
+    throw new BadRequestError("OAuth accessToken or refreshToken from Google OAuth2 (gmail.readonly scope) is required.");
+  }
+
+  const dao = $app.dao();
+  const existing = dao.findRecordsByFilter("gmail_connections", "owner = {:owner}", "", 1, 0, { owner: user.id });
+  const conn = existing.length > 0 ? existing[0] : new Record(dao.findCollectionByNameOrId("gmail_connections"));
+
+  conn.set("owner", user.id);
+  conn.set("email", email);
+  if (accessToken) conn.set("accessToken", junctionEncryptToken(accessToken));
+  if (refreshToken) conn.set("refreshToken", junctionEncryptToken(refreshToken));
+  if (tokenExpiry) conn.set("tokenExpiry", tokenExpiry);
+  conn.set("syncStatus", "idle");
+  conn.set("autoCreateApplication", autoCreate);
+  dao.saveRecord(conn);
+
+  return e.json(200, {
+    id: conn.id,
+    owner: user.id,
+    email: conn.getString("email"),
+    syncStatus: conn.getString("syncStatus"),
+    lastHistoryId: conn.getString("lastHistoryId"),
+    lastSyncedAt: conn.getString("lastSyncedAt"),
+    autoCreateApplication: conn.getBool("autoCreateApplication"),
+  });
+}, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
+
+routerAdd("POST", "/api/junction/gmail/sync", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  const dao = $app.dao();
+  const existing = dao.findRecordsByFilter("gmail_connections", "owner = {:owner}", "", 1, 0, { owner: user.id });
+  if (existing.length === 0) {
+    throw new BadRequestError("Belum ada akun Gmail terhubung. Hubungkan via Google OAuth (gmail.readonly) terlebih dahulu.");
+  }
+
+  const result = junctionSyncGmailConnection(dao, existing[0]);
+  return e.json(200, {
+    success: true,
+    syncedCount: result.syncedCount || 0,
+    matchedCount: result.matchedCount || 0,
+    createdCount: result.createdCount || 0,
+    lastSyncedAt: existing[0].getString("lastSyncedAt"),
+    syncStatus: existing[0].getString("syncStatus"),
+  });
+}, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
+
+routerAdd("POST", "/api/junction/gmail/disconnect", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  const dao = $app.dao();
+  const existing = dao.findRecordsByFilter("gmail_connections", "owner = {:owner}", "", 5, 0, { owner: user.id });
+  existing.forEach((conn) => dao.deleteRecord(conn));
+
+  return e.json(200, { success: true });
+}, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
+
+routerAdd("POST", "/api/junction/team/invite", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  const bodyData = (reqInfo && reqInfo.data) || {};
+  const name = String(bodyData.name || "").trim().slice(0, 120);
+  const email = String(bodyData.email || "").trim().toLowerCase();
+  const role = String(bodyData.role || "Career Coach").trim();
+  const allowedRoles = ["Admin", "Candidate", "Career Coach", "Recruiter"];
+
+  if (!name || !email || email.indexOf("@") < 1) {
+    throw new BadRequestError("Valid name and email are required.");
+  }
+  const safeRole = allowedRoles.indexOf(role) >= 0 ? role : "Career Coach";
+
+  const dao = $app.dao();
+  const col = dao.findCollectionByNameOrId("team_members");
+  const existing = dao.findRecordsByFilter("team_members", "owner = {:owner} && email = {:email}", "", 1, 0, {
+    owner: user.id,
+    email: email,
+  });
+
+  const nowIso = new Date().toISOString();
+  const rec = existing.length > 0 ? existing[0] : new Record(col);
+  rec.set("owner", user.id);
+  rec.set("name", name);
+  rec.set("email", email);
+  rec.set("role", safeRole);
+  if (existing.length === 0) {
+    rec.set("status", "Invited");
+  }
+  rec.set("lastInviteSentAt", nowIso);
+  dao.saveRecord(rec);
+
+  let emailDispatched = false;
+  let mailNotice = "Undangan kolaborasi tersimpan di database.";
+  try {
+    const settings = $app.settings();
+    if (settings && settings.smtp && settings.smtp.enabled) {
+      const inviter = user.getString("displayName") || user.getString("email") || "Pemilik Workspace";
+      const message = new MailerMessage({
+        from: {
+          address: settings.meta.senderAddress || "noreply@applyflow.local",
+          name: settings.meta.senderName || "ApplyFlow Career CRM",
+        },
+        to: [{ address: email }],
+        subject: "Undangan Kolaborasi Workspace ApplyFlow (" + safeRole + ")",
+        html:
+          "<p>Halo <b>" + name + "</b>,</p>" +
+          "<p><b>" + inviter + "</b> mengundang Anda bergabung ke ruang kerja ApplyFlow dengan peran <b>" + safeRole + "</b>.</p>" +
+          "<p>Silakan masuk ke aplikasi atau hubungi pemilik workspace untuk mengakses ruang kerja terkait.</p>",
+      });
+      $app.newMailClient().send(message);
+      emailDispatched = true;
+      mailNotice = "Undangan kolaborasi tersimpan dan email resmi dikirim ke " + email + ".";
+    } else {
+      mailNotice = "Undangan tersimpan ke PocketBase. Aktifkan SMTP di pengaturan Admin PocketBase untuk pengiriman email otomatis.";
+    }
+  } catch (mailErr) {
+    console.log("team-invite-mail-error", String(mailErr));
+    mailNotice = "Undangan tersimpan ke PocketBase (pengiriman email SMTP gagal: " + String(mailErr) + ").";
+  }
+
+  return e.json(200, {
+    member: {
+      id: rec.id,
+      owner: rec.getString("owner"),
+      name: rec.getString("name"),
+      email: rec.getString("email"),
+      role: rec.getString("role"),
+      status: rec.getString("status"),
+      joinedAt: rec.getString("joinedAt"),
+      lastInviteSentAt: rec.getString("lastInviteSentAt"),
+      created: rec.getString("created"),
+      updated: rec.getString("updated"),
+    },
+    emailDispatched: emailDispatched,
+    message: mailNotice,
+  });
+}, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
 
 // P1: Inactivity and Ghosting Alert Background Sweep
 cronAdd("detect_stale_ghosted_applications", "0 2 * * *", () => {
@@ -674,17 +1110,80 @@ routerAdd("POST", "/api/junction/hunter/analyze", (e) => {
   });
 }, $apis.requireRecordAuth(), $apis.bodyLimit(128 * 1024));
 
+routerAdd("GET", "/api/junction/telegram/config", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  return e.json(200, {
+    telegramChatId: user.getString("telegramChatId") || "",
+    telegramBotConfigured: Boolean(user.getString("telegramBotToken")),
+    notifyDailyBriefing: user.getBool("notifyDailyBriefing"),
+    notifyOnInterview: user.getBool("notifyOnInterview"),
+    notifyOnStatusChange: user.getBool("notifyOnStatusChange"),
+    notifyOnGhostingWarning: user.getBool("notifyOnGhostingWarning"),
+    notifyOnHighFitLead: user.getBool("notifyOnHighFitLead"),
+  });
+}, $apis.requireRecordAuth());
+
+routerAdd("POST", "/api/junction/telegram/config", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  const bodyData = (reqInfo && reqInfo.data) || {};
+  const dao = $app.dao();
+  const record = dao.findRecordById("users", user.id);
+
+  if (bodyData.telegramChatId !== undefined) {
+    record.set("telegramChatId", String(bodyData.telegramChatId || "").trim().slice(0, 100));
+  }
+
+  if (bodyData.clearBotToken === true) {
+    record.set("telegramBotToken", "");
+  } else if (bodyData.telegramBotToken !== undefined) {
+    const rawToken = String(bodyData.telegramBotToken || "").trim();
+    if (rawToken && rawToken !== "[CONFIGURED]") {
+      record.set("telegramBotToken", junctionEncryptToken(rawToken));
+    }
+  }
+
+  const boolFields = [
+    "notifyDailyBriefing",
+    "notifyOnInterview",
+    "notifyOnStatusChange",
+    "notifyOnGhostingWarning",
+    "notifyOnHighFitLead",
+  ];
+  boolFields.forEach((field) => {
+    if (typeof bodyData[field] === "boolean") {
+      record.set(field, bodyData[field]);
+    }
+  });
+
+  dao.saveRecord(record);
+
+  return e.json(200, {
+    success: true,
+    telegramChatId: record.getString("telegramChatId") || "",
+    telegramBotConfigured: Boolean(record.getString("telegramBotToken")),
+  });
+}, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
+
 routerAdd("POST", "/api/junction/telegram/send", (e) => {
   const reqInfo = $apis.requestInfo(e);
   const user = (reqInfo && reqInfo.authRecord) || e.auth;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const bodyData = (reqInfo && reqInfo.data) || {};
-  const chatId = String(bodyData.chatId || "").trim();
+  const chatId = String(bodyData.chatId || user.getString("telegramChatId") || "").trim();
   const text = String(bodyData.message || "").trim();
   const parseMode = String(bodyData.parseMode || "HTML");
-  const providedToken = String(bodyData.botToken || "").trim();
-  const token = providedToken || $os.getenv("TELEGRAM_BOT_TOKEN");
+  const rawProvided = String(bodyData.botToken || "").trim();
+  const providedToken = rawProvided && rawProvided !== "[CONFIGURED]" ? rawProvided : "";
+  const storedUserToken = junctionDecryptToken(user.getString("telegramBotToken"));
+  const hasPersonalToken = Boolean(providedToken || storedUserToken);
+  const token = providedToken || storedUserToken || $os.getenv("TELEGRAM_BOT_TOKEN");
 
   if (!chatId) throw new BadRequestError("chatId is required");
   if (!text) throw new BadRequestError("message is required");
@@ -693,7 +1192,7 @@ routerAdd("POST", "/api/junction/telegram/send", (e) => {
   // Anti-relay protection: Prevent arbitrary message dispatching via the server's shared bot token
   const userChatId = String(user.getString("telegramChatId") || "").trim();
   const isAdmin = user.getString("role") === "admin" || Boolean(reqInfo && reqInfo.admin);
-  if (!isAdmin && !providedToken) {
+  if (!isAdmin && !hasPersonalToken) {
     if (!userChatId) {
       throw new ForbiddenError("Please register your Telegram Chat ID in your Profile Settings before dispatching notifications via server bot.");
     }
@@ -749,19 +1248,8 @@ cronAdd("daily_telegram_briefing", "30 1 * * *", () => {
       const chatId = user.getString("telegramChatId");
       if (!chatId) return;
 
-      let botToken = serverDefaultToken;
       const customTokenEnc = user.getString("telegramBotToken");
-      if (customTokenEnc) {
-        if (customTokenEnc.startsWith("enc:")) {
-          try {
-            botToken = $security.decrypt(customTokenEnc.slice(4), junctionGetEncryptionKey());
-          } catch (_) {
-            botToken = serverDefaultToken;
-          }
-        } else {
-          botToken = customTokenEnc;
-        }
-      }
+      const botToken = junctionDecryptToken(customTokenEnc) || serverDefaultToken;
 
       if (!botToken) return;
 
@@ -876,19 +1364,8 @@ cronAdd("interview_urgent_reminders", "*/15 * * * *", () => {
       if (!chatId) return;
       if (user.getBool("notifyOnInterview") === false) return;
 
-      let botToken = serverDefaultToken;
       const customTokenEnc = user.getString("telegramBotToken");
-      if (customTokenEnc) {
-        if (customTokenEnc.startsWith("enc:")) {
-          try {
-            botToken = $security.decrypt(customTokenEnc.slice(4), junctionGetEncryptionKey());
-          } catch (_) {
-            botToken = serverDefaultToken;
-          }
-        } else {
-          botToken = customTokenEnc;
-        }
-      }
+      const botToken = junctionDecryptToken(customTokenEnc) || serverDefaultToken;
       if (!botToken) return;
 
       let companyName = "Perusahaan";

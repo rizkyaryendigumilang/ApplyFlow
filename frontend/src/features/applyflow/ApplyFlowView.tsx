@@ -28,6 +28,7 @@ import {
 } from '../../lib/applyflow';
 import { useApplyFlowDraft } from '../../hooks/useApplyFlowDraft';
 import { useCandidateProfile } from '../../hooks/useCandidateProfile';
+import { sanitizeAiText } from '../../lib/sanitize-ai-input';
 import { parseJobUrlHeuristics } from '../../lib/job-scout-engine';
 import { AtsResumeFormatterModal } from '../resume-formatter/AtsResumeFormatterModal';
 
@@ -96,8 +97,9 @@ export function ApplyFlowView({
   }, [initialData]);
 
   const analyze = async () => {
-    if (!rawText.trim()) return setMessage('Tempel teks iklan lowongan terlebih dahulu.');
-    const parsed = parseJobPosting(rawText);
+    const cleanInput = sanitizeAiText(rawText);
+    if (!cleanInput) return setMessage('Tempel teks iklan lowongan terlebih dahulu.');
+    const parsed = parseJobPosting(cleanInput);
     parsed.sourcePlatform = sourcePlatform;
     parsed.sourceUrl = sourceUrl;
     setJob(parsed);

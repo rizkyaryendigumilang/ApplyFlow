@@ -4,15 +4,13 @@ import type { JobLead } from '../lib/pb-types';
 
 const STORAGE_KEY = 'career_crm_job_leads';
 
-const SEED_LEADS: JobLead[] = [];
-
 export function useJobLeads() {
   const [leads, setLeads] = useState<JobLead[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : SEED_LEADS;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return SEED_LEADS;
+      return [];
     }
   });
   const [loading, setLoading] = useState(false);

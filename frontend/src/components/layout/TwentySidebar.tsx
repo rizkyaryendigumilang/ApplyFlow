@@ -21,10 +21,10 @@ import {
   ChevronsRight,
   Smartphone,
   X,
-  Plus,
 } from 'lucide-react';
 import type { Module } from '../../App';
 import { useI18n } from '../../lib/i18n';
+import { isOfflineMode, pb } from '../../lib/pocketbase';
 
 export interface TwentySidebarProps {
   currentModule: Module;
@@ -73,12 +73,24 @@ export const TwentySidebar: React.FC<TwentySidebarProps> = ({
   onCloseMobile,
   onOpenSearch,
   onOpenOnboarding,
-  onOpenAddModal,
   canInstallPWA,
   onInstallPWA,
-  userEmail = 'admin@applyflow.local',
+  userEmail,
 }) => {
   const { t } = useI18n();
+  const offline = isOfflineMode();
+  const resolvedName =
+    (pb.authStore.model?.displayName as string) || (offline ? 'Mode Lokal' : 'Akun');
+  const resolvedEmail =
+    userEmail || (pb.authStore.model?.email as string) || (offline ? 'Penyimpanan Lokal' : '');
+  const resolvedInitials =
+    resolvedName
+      .split(' ')
+      .filter(Boolean)
+      .map((s) => s[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || 'AF';
 
   const groups: NavGroup[] = [
     {
@@ -203,30 +215,30 @@ export const TwentySidebar: React.FC<TwentySidebarProps> = ({
 
   const sidebarContent = (
     <aside
-      className={`twenty-sidebar flex flex-col h-full bg-[#fafafa]/80 dark:bg-[#121214]/80 backdrop-blur-xl border-r border-zinc-200/60 dark:border-zinc-800/60 transition-all duration-200 select-none ${
-        isCollapsed ? 'w-[68px]' : 'w-[240px]'
+      className={`twenty-sidebar flex flex-col h-full bg-white/80 dark:bg-[#0f0f13]/85 backdrop-blur-xl saturate-150 border-r border-zinc-200/75 dark:border-white/[0.08] transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] select-none ${
+        isCollapsed ? 'w-[68px]' : 'w-[244px]'
       }`}
     >
-      {/* 1. Workspace Header (Cansaas Space & Twenty CRM style) */}
-      <div className="flex items-center justify-between px-3.5 h-[56px] border-b border-zinc-200/70 dark:border-zinc-800/70">
+      {/* 1. Workspace Header */}
+      <div className="flex items-center justify-between px-3.5 h-[56px] border-b border-zinc-200/70 dark:border-white/[0.07]">
         <div
           className={`flex items-center gap-2.5 cursor-pointer overflow-hidden ${
             isCollapsed ? 'justify-center w-full' : ''
           }`}
-          onClick={() => onNavigate('pipeline')}
+          onClick={() => onNavigate('cockpit')}
           title="ApplyFlow Career CRM"
         >
-          <div className="w-8 h-8 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center font-bold text-xs shadow-sm flex-shrink-0 tracking-tight">
+          <div className="w-8 h-8 rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center font-extrabold text-xs shadow-sm flex-shrink-0 tracking-tighter border border-zinc-800/10 dark:border-white/20">
             AF
           </div>
           {!isCollapsed && (
             <div className="flex flex-col min-w-0">
               <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate tracking-tight flex items-center gap-1.5">
-                ApplyFlow Space
-                <ChevronDown size={12} className="text-zinc-400" />
+                ApplyFlow
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               </span>
-              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
-                Career CRM & Funnel
+              <span className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate font-mono">
+                Career Workspace
               </span>
             </div>
           )}
@@ -234,73 +246,41 @@ export const TwentySidebar: React.FC<TwentySidebarProps> = ({
 
         {/* Mobile close button */}
         <button
-          className="md:hidden text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 p-1 rounded-md"
+          className="md:hidden text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 p-1 rounded-md active:scale-95 transition-transform"
           onClick={onCloseMobile}
-          aria-label="Close sidebar"
+          aria-label="Tutup menu"
         >
           <X size={18} />
         </button>
       </div>
 
-      {/* 2. Global Search & Create New Work (Cansaas Space Reference) */}
-      <div className="px-2.5 pt-2.5 pb-1 space-y-2">
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={onOpenSearch}
-            className={`flex items-center gap-2 px-2.5 py-1.5 text-xs text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200 bg-white dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/60 rounded-md transition-all active:scale-[0.985] shadow-2xs ${
-              isCollapsed ? 'w-full justify-center px-0' : 'flex-1'
-            }`}
-            title={`${t('sidebar.searchShortcut')} (⌘K)`}
-          >
-            <Search size={14} className="text-zinc-400" />
-            {!isCollapsed && (
-              <>
-                <span className="flex-1 text-left text-[11px]">{t('sidebar.searchShortcut')}…</span>
-                <kbd className="text-[9px] font-mono bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-300 px-1 py-0.5 rounded border border-zinc-200 dark:border-zinc-600">
-                  ⌘K
-                </kbd>
-              </>
-            )}
-          </button>
-
+      {/* 2. Quick Command Search Trigger */}
+      <div className="px-2.5 pt-3 pb-1">
+        <button
+          onClick={onOpenSearch}
+          className={`w-full flex items-center gap-2 px-2.5 py-2 text-xs text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 bg-zinc-100/70 hover:bg-zinc-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] border border-zinc-200/75 dark:border-white/[0.08] rounded-xl transition-all active:scale-[0.98] ${
+            isCollapsed ? 'justify-center px-0' : ''
+          }`}
+          title={`${t('sidebar.searchShortcut')} (Cmd/Ctrl+K)`}
+        >
+          <Search size={14} className="text-zinc-400 flex-shrink-0" />
           {!isCollapsed && (
-            <button
-              onClick={onOpenAddModal}
-              className="w-7 h-7 flex items-center justify-center rounded-md bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-900 shadow-2xs active:scale-[0.95] transition-all flex-shrink-0"
-              title={`${t('sidebar.createNewWork')} (N)`}
-              aria-label={t('sidebar.createNewWork')}
-            >
-              <Plus size={14} />
-            </button>
-          )}
-        </div>
-
-        {/* Prominent Create New Work Button (Cansaas Style) */}
-        {!isCollapsed && (
-          <button
-            onClick={onOpenAddModal}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900/90 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800/80 shadow-2xs hover:shadow-xs active:scale-[0.985] transition-all"
-            title={`${t('sidebar.createNewWork')} (N)`}
-          >
-            <span className="flex items-center gap-2">
-              <span className="w-4 h-4 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold text-xs">
-                +
+            <>
+              <span className="flex-1 text-left text-[11.5px] font-medium truncate">
+                {t('sidebar.searchShortcut')}...
               </span>
-              <span>{t('sidebar.createNewWork')}</span>
-            </span>
-            <span className="text-[10px] font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-700">
-              N
-            </span>
-          </button>
-        )}
+              <kbd className="bencho-kbd">K</kbd>
+            </>
+          )}
+        </button>
       </div>
 
-      {/* 3. Navigation Groups (Twenty CRM style) */}
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-4 text-xs font-medium scrollbar-thin">
+      {/* 3. Navigation Groups */}
+      <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-5 text-xs font-medium scrollbar-thin">
         {groups.map((group) => (
-          <div key={group.id} className="space-y-0.5">
+          <div key={group.id} className="space-y-1">
             {!isCollapsed && (
-              <div className="px-2 pt-1 pb-1 text-[10px] uppercase font-semibold text-zinc-400 dark:text-zinc-500 tracking-wider">
+              <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-mono uppercase font-semibold text-zinc-400 dark:text-zinc-500 tracking-wider">
                 {t(group.titleKey) !== group.titleKey ? t(group.titleKey) : group.fallbackTitle}
               </div>
             )}
@@ -316,21 +296,24 @@ export const TwentySidebar: React.FC<TwentySidebarProps> = ({
                     onNavigate(item.id);
                     onCloseMobile();
                   }}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs transition-all duration-150 active:scale-[0.98] ${
+                  className={`group relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-all duration-150 active:scale-[0.98] ${
                     isCollapsed ? 'justify-center px-0' : ''
                   } ${
                     isActive
-                      ? 'bg-zinc-200/70 text-zinc-950 font-semibold dark:bg-zinc-800 dark:text-zinc-50 shadow-2xs'
-                      : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-200/40 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-zinc-800/40'
+                      ? 'bg-white dark:bg-white/[0.09] text-zinc-950 dark:text-white font-semibold border border-zinc-200/80 dark:border-white/[0.1] shadow-2xs'
+                      : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-200/45 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-white/[0.05] border border-transparent'
                   }`}
                   title={label}
                 >
+                  {isActive && !isCollapsed && (
+                    <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-emerald-500" />
+                  )}
                   <Icon
                     size={16}
-                    className={`flex-shrink-0 ${
+                    className={`flex-shrink-0 transition-colors ${
                       isActive
-                        ? 'text-zinc-900 dark:text-zinc-100'
-                        : 'text-zinc-400 dark:text-zinc-400 group-hover:text-zinc-600'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-300'
                     }`}
                   />
                   {!isCollapsed && (
@@ -338,12 +321,12 @@ export const TwentySidebar: React.FC<TwentySidebarProps> = ({
                       <span className="truncate flex-1 text-left">{label}</span>
                       {item.badge !== undefined && item.badge !== 0 && (
                         <span
-                          className={`text-[10px] font-mono tabular-nums font-medium px-1.5 py-0.2 rounded-full border ${
+                          className={`text-[10px] font-mono tabular-nums font-semibold px-1.5 py-0.2 rounded-full border ${
                             item.badgeVariant === 'accent'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                              ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
                               : item.badgeVariant === 'warning'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
-                              : 'bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-700'
+                              ? 'bg-amber-500/10 text-amber-700 border-amber-500/20 dark:text-amber-300'
+                              : 'bg-zinc-100 text-zinc-600 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700'
                           }`}
                         >
                           {item.badge}
@@ -403,15 +386,15 @@ export const TwentySidebar: React.FC<TwentySidebarProps> = ({
             title="Pengaturan Akun"
           >
             <div className="w-6 h-6 rounded-full bg-zinc-800 text-zinc-100 dark:bg-zinc-200 dark:text-zinc-900 flex items-center justify-center text-[10px] font-bold flex-shrink-0">
-              RA
+              {resolvedInitials}
             </div>
             {!isCollapsed && (
               <div className="flex flex-col min-w-0">
                 <span className="text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 truncate leading-tight">
-                  Admin
+                  {resolvedName}
                 </span>
                 <span className="text-[9px] text-zinc-400 dark:text-zinc-500 truncate leading-tight">
-                  {userEmail}
+                  {resolvedEmail}
                 </span>
               </div>
             )}

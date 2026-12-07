@@ -1,0 +1,24 @@
+# Production HTTPS Reverse Proxy with automatic TLS (Let's Encrypt via Caddy)
+# Enable in Docker Compose with: docker compose --profile tls up -d
+
+{$PUBLIC_DOMAIN:localhost} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	@backend path /api/* /_/*
+	handle @backend {
+		reverse_proxy pocketbase:8090
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}

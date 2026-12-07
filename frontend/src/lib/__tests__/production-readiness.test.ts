@@ -1,0 +1,79 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+
+describe('Production Readiness Hardening Suite', () => {
+  it('enforces ENCRYPTION_KEY, PB_ENV, REQUIRE_EMAIL_VERIFICATION, and Google OAuth in compose & .env.example', () => {
+    const compose = read('docker-compose.yml');
+    const envExample = read('.env.example');
+    const hooks = read('pocketbase/pb_hooks/main.pb.js');
+
+    for (const key of [
+      'PB_ENV',
+      'ENCRYPTION_KEY',
+      'REQUIRE_EMAIL_VERIFICATION',
+      'GOOGLE_OAUTH_CLIENT_ID',
+      'GOOGLE_OAUTH_CLIENT_SECRET',
+    ]) {
+      assert.ok(compose.includes(key), `docker-compose.yml missing ${key}`);
+      assert.ok(envExample.includes(key), `.env.example missing ${key}`);
+    }
+    assert.ok(
+      hooks.includes('ENCRYPTION_KEY environment variable is mandatory in production'),
+      'main.pb.js fails fast if ENCRYPTION_KEY is absent in production'
+    );
+  });
+
+  it('ships TLS reverse proxy config with HSTS & security headers', () => {
+    const caddy = read('deploy/Caddyfile');
+    const nginx = read('frontend/nginx.conf');
+    const compose = read('docker-compose.yml');
+
+    assert.ok(caddy.includes('Strict-Transport-Security'));
+    assert.ok(caddy.includes('reverse_proxy pocketbase:8090'));
+    assert.ok(nginx.includes('X-Frame-Options'));
+    assert.ok(nginx.includes('X-Content-Type-Options'));
+    assert.ok(nginx.includes('X-Forwarded-Proto'));
+    assert.ok(compose.includes('caddy:'));
+  });
+
+  it('persists team_members with multi-tenant owner isolation and SMTP invite dispatch', () => {
+    const schema = JSON.parse(read('pocketbase/pb_schema.json')) as Array<{
+      name: string;
+      listRule?: string;
+      createRule?: string;
+      indexes?: string[];
+    }>;
+    const teamCol = schema.find((c) => c.name === 'team_members');
+    assert.ok(teamCol, 'team_members exists in pb_schema.json');
+    assert.match(String(teamCol?.listRule), /owner = @request\.auth\.id/);
+    assert.match(String(teamCol?.createRule), /owner = @request\.auth\.id/);
+    assert.ok(teamCol?.indexes?.some((i) => i.includes('(owner, email)')));
+
+    const hooks = read('pocketbase/pb_hooks/main.pb.js');
+    assert.ok(hooks.includes('/api/junction/team/invite'));
+    assert.ok(hooks.includes('newMailClient()'));
+  });
+
+  it('provides server-side Gmail OAuth token refresh, parsing, and sync endpoints', () => {
+    const hooks = read('pocketbase/pb_hooks/main.pb.js');
+    assert.ok(hooks.includes('https://oauth2.googleapis.com/token'));
+    assert.ok(hooks.includes('https://gmail.googleapis.com/gmail/v1/users/me/messages'));
+    assert.ok(hooks.includes('/api/junction/gmail/connect'));
+    assert.ok(hooks.includes('/api/junction/gmail/sync'));
+    assert.ok(hooks.includes('/api/junction/gmail/disconnect'));
+    assert.ok(hooks.includes('junctionParseRecruitmentEmail'));
+  });
+
+  it('supports email verification tokens without length truncation on AuthScreen', () => {
+    const authScreen = read('frontend/src/components/AuthScreen.tsx');
+    assert.ok(authScreen.includes('requestVerification'));
+    assert.ok(authScreen.includes('confirmVerification'));
+    assert.equal(authScreen.includes('maxLength={6}'), false, 'Verification token input must not truncate at 6 chars');
+  });
+});

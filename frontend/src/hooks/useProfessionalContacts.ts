@@ -4,15 +4,13 @@ import type { ProfessionalContact } from '../lib/pb-types';
 
 const STORAGE_KEY = 'career_crm_professional_contacts';
 
-const SEED_CONTACTS: ProfessionalContact[] = [];
-
 export function useProfessionalContacts() {
   const [contacts, setContacts] = useState<ProfessionalContact[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : SEED_CONTACTS;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return SEED_CONTACTS;
+      return [];
     }
   });
   const [loading, setLoading] = useState(false);

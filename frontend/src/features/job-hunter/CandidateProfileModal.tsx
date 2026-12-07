@@ -39,7 +39,7 @@ export function CandidateProfileModal({
       : ''
   );
   const [minSalary, setMinSalary] = useState<number>(
-    profile.minSalary || 15000000
+    profile.minSalary || 0
   );
   const [preferredModes, setPreferredModes] = useState<string[]>(profile.preferredModes);
   const [dealbreakers, setDealbreakers] = useState(profile.dealbreakers.join('\n'));

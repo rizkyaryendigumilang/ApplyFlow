@@ -7,4 +7,13 @@ const rememberKey = 'junction_remember';
 const sessionKey = 'junction_session';
 if (typeof window !== 'undefined' && window.localStorage.getItem(rememberKey) !== 'true' && window.sessionStorage.getItem(sessionKey) !== 'true') pb.authStore.clear();
 export const setSessionPersistence = (remember: boolean) => { if (remember) { window.localStorage.setItem(rememberKey, 'true'); window.sessionStorage.removeItem(sessionKey); } else { window.localStorage.removeItem(rememberKey); window.sessionStorage.setItem(sessionKey, 'true'); } };
-export const clearSession = () => { window.localStorage.removeItem(rememberKey); window.sessionStorage.removeItem(sessionKey); pb.authStore.clear(); };
+export const clearSession = () => {
+  try {
+    window.localStorage.removeItem(rememberKey);
+    window.sessionStorage.removeItem(sessionKey);
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+  pb.authStore.clear();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('junction-session-cleared'));
+};

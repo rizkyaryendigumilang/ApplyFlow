@@ -27,10 +27,9 @@ import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { useJobPlatforms } from '../../hooks/useJobPlatforms';
 import { useScrapedJobs } from '../../hooks/useScrapedJobs';
 import { DirectJobScraperPanel } from './DirectJobScraperPanel';
-import { idr } from '../../lib/utils';
+import { idr, sanitizeUrl } from '../../lib/utils';
 import type { ApplicationDraft } from '../../lib/pb-types';
 import {
-  CURATED_TECH_VACANCIES,
   buildJobstreetSearchUrl,
   buildLinkedInSearchUrl,
   buildGlintsSearchUrl,
@@ -76,7 +75,7 @@ export function AutoJobScoutView({
   const [scoutViewMode, setScoutViewMode] = useState<'radar' | 'scraper'>('radar');
 
   // Filter State
-  const defaultRole = profile.targetRoles?.[0] || 'Technical Consultant Analyst';
+  const defaultRole = profile.targetRoles?.[0] || '';
   const [selectedRole, setSelectedRole] = useState<string>(defaultRole);
   const [customQuery, setCustomQuery] = useState<string>('');
   const [selectedPlatform, setSelectedPlatform] = useState<JobPlatform | 'All'>('All');
@@ -148,33 +147,43 @@ export function AutoJobScoutView({
     return buildJobstreetSearchUrl(activeQuery, selectedLocation);
   }, [activeQuery, selectedLocation, selectedMode, selectedPlatform]);
 
-  // Filter vacancies
+  // Filter vacancies from user's real saved/scraped job links
   const filteredVacancies = useMemo(() => {
-    return CURATED_TECH_VACANCIES.filter((v) => {
-      // Platform filter
-      if (selectedPlatform !== 'All' && v.platform !== selectedPlatform) {
-        return false;
-      }
-      // Mode filter
-      if (selectedMode !== 'All' && v.workMode !== selectedMode) {
-        return false;
-      }
-      // Role filter if custom query is provided
-      if (customQuery.trim()) {
-        const q = customQuery.toLowerCase();
-        const matchesTitle = v.title.toLowerCase().includes(q);
-        const matchesSkills = v.skills.some((s) => s.toLowerCase().includes(q));
-        const matchesDesc = v.description.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesSkills && !matchesDesc) {
+    const modeFallback = selectedMode === 'All' ? 'Hybrid' : selectedMode;
+    const realVacancies: ScoutVacancy[] = scrapedJobs.map((job) => ({
+      id: job.id,
+      title: job.title,
+      company: job.company,
+      location: selectedLocation,
+      workMode: modeFallback,
+      salaryMin: 0,
+      salaryMax: 0,
+      platform: job.platform,
+      url: job.url,
+      skills: [],
+      description: job.notes || `Tautan lowongan asli dari ${job.domain || job.platform}.`,
+      postedDate: job.createdAt ? job.createdAt.slice(0, 10) : 'Baru disimpan',
+      sourceType: 'user_clipped',
+    }));
+
+    return realVacancies
+      .filter((v) => {
+        if (selectedPlatform !== 'All' && v.platform !== selectedPlatform) {
           return false;
         }
-      }
-      return true;
-    }).map((v) => {
-      const fit = calculateScoutFitScore(v, profile);
-      return { ...v, fit };
-    }).sort((a, b) => b.fit.score - a.fit.score);
-  }, [selectedPlatform, selectedMode, customQuery, profile]);
+        if (customQuery.trim()) {
+          const q = customQuery.toLowerCase();
+          return (
+            v.title.toLowerCase().includes(q) ||
+            v.company.toLowerCase().includes(q) ||
+            v.description.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .map((v) => ({ ...v, fit: calculateScoutFitScore(v, profile) }))
+      .sort((a, b) => b.fit.score - a.fit.score);
+  }, [scrapedJobs, selectedPlatform, selectedMode, selectedLocation, customQuery, profile]);
 
   // Handle 1-click pipeline save
   const handleSaveToPipeline = async (v: ScoutVacancy) => {
@@ -193,12 +202,12 @@ export function AutoJobScoutView({
         salaryMin: v.salaryMin,
         salaryMax: v.salaryMax,
         salaryPeriod: 'monthly',
-        pay: `${idr(v.salaryMin)} - ${idr(v.salaryMax)}`,
+        pay: v.salaryMin > 0 ? `${idr(v.salaryMin)} - ${idr(v.salaryMax)}` : undefined,
         sentAt: new Date().toISOString().slice(0, 10),
         cvVersion: 'CV-Master-v1',
         jobSource: v.platform === 'Jobstreet' ? 'JobStreet' : v.platform === 'LinkedIn' ? 'LinkedIn' : 'Other',
         applicationMethod: 'Portal / ATS',
-        notes: `Ditemukan via Auto Job Scout (${v.platform}). Cocok dengan keahlian: ${v.skills.slice(0, 3).join(', ')}.`,
+        notes: `Ditemukan via Auto Job Scout (${v.platform}).`,
       };
 
       await onAddApplication(draft);
@@ -234,10 +243,10 @@ export function AutoJobScoutView({
         type: 'In-house',
         mode: selectedMode === 'All' ? 'Hybrid' : selectedMode,
         status: 'Wishlist',
-        salaryMin: profile.minSalary || 12000000,
-        salaryMax: (profile.minSalary || 12000000) * 1.5,
+        salaryMin: 0,
+        salaryMax: 0,
         salaryPeriod: 'monthly',
-        pay: `${idr(profile.minSalary || 12000000)} / bln`,
+        pay: undefined,
         sentAt: new Date().toISOString().slice(0, 10),
         cvVersion: 'CV-Master-v1',
         jobSource: parsed.platform === 'Jobstreet' ? 'JobStreet' : parsed.platform === 'LinkedIn' ? 'LinkedIn' : 'Other',
@@ -452,7 +461,7 @@ export function AutoJobScoutView({
             Pilih Target Posisi dari Profil Anda:
           </label>
           <div className="flex flex-wrap gap-2">
-            {(profile.targetRoles || ['Technical Consultant Analyst', 'DevOps', 'Data Engineer']).map((role) => (
+            {(profile.targetRoles && profile.targetRoles.length > 0 ? profile.targetRoles : []).map((role) => (
               <button
                 key={role}
                 type="button"
@@ -470,6 +479,11 @@ export function AutoJobScoutView({
                 {role}
               </button>
             ))}
+            {(!profile.targetRoles || profile.targetRoles.length === 0) && (
+              <span className="text-xs text-zinc-400">
+                Belum ada target posisi tersimpan di profil. Gunakan kolom Kata Kunci Kustom di bawah untuk mencari lowongan.
+              </span>
+            )}
           </div>
         </div>
 
@@ -560,7 +574,7 @@ export function AutoJobScoutView({
                 </span>
               </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Semua link pencarian terisi otomatis dengan peran <b className="text-zinc-800 dark:text-zinc-200 font-semibold">{activeQuery}</b> di <b className="text-zinc-800 dark:text-zinc-200 font-semibold">{selectedLocation}</b>.
+                Semua link pencarian terisi otomatis dengan peran <b className="text-zinc-800 dark:text-zinc-200 font-semibold">{activeQuery || 'kata kunci pencarian Anda'}</b> di <b className="text-zinc-800 dark:text-zinc-200 font-semibold">{selectedLocation}</b>.
               </p>
             </div>
 
@@ -668,11 +682,13 @@ export function AutoJobScoutView({
           {/* Grid Platform Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {platforms.map((p) => {
-              const targetUrl = buildCustomPlatformSearchUrl(
-                p,
-                activeQuery,
-                selectedLocation,
-                selectedMode === 'Remote' ? 'remote' : undefined
+              const targetUrl = sanitizeUrl(
+                buildCustomPlatformSearchUrl(
+                  p,
+                  activeQuery,
+                  selectedLocation,
+                  selectedMode === 'Remote' ? 'remote' : undefined
+                )
               );
 
               return (
@@ -725,6 +741,9 @@ export function AutoJobScoutView({
                       href={targetUrl}
                       target="_blank"
                       rel="noreferrer noopener"
+                      onClick={(e) => {
+                        if (!targetUrl || targetUrl === '#') e.preventDefault();
+                      }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 transition-all shadow-2xs active:scale-[0.97]"
                       title={`Buka hasil pencarian ${activeQuery} di ${p.name}`}
                     >
@@ -827,10 +846,22 @@ export function AutoJobScoutView({
 
         {filteredVacancies.length === 0 ? (
           <EmptyState
-            title="Tidak Ada Lowongan yang Sesuai Filter"
-            description="Coba ubah kata kunci pencarian, ganti opsi platform, atau perluas preferensi mode kerja."
-            actionLabel="Reset Filter Pencarian"
+            title={
+              scrapedJobs.length === 0
+                ? 'Belum Ada Lowongan Tersimpan'
+                : 'Tidak Ada Lowongan yang Sesuai Filter'
+            }
+            description={
+              scrapedJobs.length === 0
+                ? 'Buka portal lowongan resmi di atas, salin URL lowongan nyata, lalu simpan lewat Quick Paste atau tab Loker Scraper.'
+                : 'Coba ubah kata kunci pencarian, ganti opsi platform, atau perluas preferensi mode kerja.'
+            }
+            actionLabel={scrapedJobs.length === 0 ? 'Buka Loker Scraper' : 'Reset Filter Pencarian'}
             onAction={() => {
+              if (scrapedJobs.length === 0) {
+                setScoutViewMode('scraper');
+                return;
+              }
               setCustomQuery('');
               setSelectedPlatform('All');
               setSelectedMode('All');
@@ -901,10 +932,11 @@ export function AutoJobScoutView({
                       </div>
                     </div>
 
-                    {/* Salary Range */}
-                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 font-mono tabular-nums">
-                      {idr(v.salaryMin)} - {idr(v.salaryMax)} <span className="text-[10px] font-normal text-zinc-400 font-sans">/ bulan</span>
-                    </div>
+                    {v.salaryMin > 0 && (
+                      <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 font-mono tabular-nums">
+                        {idr(v.salaryMin)} - {idr(v.salaryMax)} <span className="text-[10px] font-normal text-zinc-400 font-sans">/ bulan</span>
+                      </div>
+                    )}
 
                     {/* Description Snippet */}
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2 leading-relaxed">
@@ -935,15 +967,17 @@ export function AutoJobScoutView({
                   {/* Card Actions Bottom */}
                   <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <a
-                        href={v.url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 active:scale-[0.975] transition-all"
-                      >
-                        <span>Buka</span>
-                        <ArrowUpRight size={13} />
-                      </a>
+                      {sanitizeUrl(v.url) !== '#' && (
+                        <a
+                          href={sanitizeUrl(v.url)}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100 active:scale-[0.975] transition-all"
+                        >
+                          <span>Buka</span>
+                          <ArrowUpRight size={13} />
+                        </a>
+                      )}
 
                       {onEvaluateInHunter && (
                         <button

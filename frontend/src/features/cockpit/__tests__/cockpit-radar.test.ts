@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   calculateRadarAlerts,
   calculateFunnelStats,
+  formatWorkspaceDateLabel,
+  msUntilNextJakartaMidnight,
   type RadarApp,
   type RadarInterview,
   type RadarLead,
@@ -62,4 +64,18 @@ test('calculateFunnelStats computes correct counts and response rate', () => {
   assert.equal(stats.offerCount, 1);
   // (Screening + Interview + Offer) / (Applied + Screening + Interview + Offer) = 3 / 4 = 75%
   assert.equal(stats.responseRatePercent, 75);
+});
+
+test('formatWorkspaceDateLabel and msUntilNextJakartaMidnight handle Jakarta timezone rollovers', () => {
+  // 2026-12-01T16:59:59Z === 2026-12-01 23:59:59 WIB (Jakarta, UTC+7)
+  const beforeMidnightWib = new Date('2026-12-01T16:59:59.000Z');
+  const msLeft = msUntilNextJakartaMidnight(beforeMidnightWib);
+  assert.equal(msLeft, 2000); // 1s until 00:00:00 WIB + 1s buffer
+
+  const afterMidnightWib = new Date('2026-12-01T17:00:01.000Z');
+  const labelBefore = formatWorkspaceDateLabel(beforeMidnightWib, 'en');
+  const labelAfter = formatWorkspaceDateLabel(afterMidnightWib, 'en');
+  assert.notEqual(labelBefore, labelAfter);
+  assert.ok(labelAfter.includes('December') && labelAfter.includes('2026'));
+  assert.equal(labelBefore.includes('\u2014'), false);
 });

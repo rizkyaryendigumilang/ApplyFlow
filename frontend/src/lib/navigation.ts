@@ -1,0 +1,16 @@
+export type Module =
+  | 'cockpit'
+  | 'pipeline'
+  | 'jobhunter'
+  | 'jobscout'
+  | 'applyflow'
+  | 'inbox'
+  | 'networking'
+  | 'linkedin'
+  | 'offers'
+  | 'ai-studio'
+  | 'analytics'
+  | 'users'
+  | 'help'
+  | 'system'
+  | 'settings';

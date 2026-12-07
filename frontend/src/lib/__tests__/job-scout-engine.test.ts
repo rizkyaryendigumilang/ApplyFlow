@@ -156,14 +156,6 @@ test('buildCustomPlatformSearchUrl handles URLs without placeholder tokens grace
   assert.ok(url.includes('q=Data%20Analyst') || url.includes('q=Data+Analyst'));
 });
 
-test('CURATED_TECH_VACANCIES contains zero em-dashes and valid IDR numbers', () => {
-  assert.ok(CURATED_TECH_VACANCIES.length >= 4);
-  for (const v of CURATED_TECH_VACANCIES) {
-    assert.ok(v.title.length > 0);
-    assert.ok(v.company.length > 0);
-    assert.ok(v.salaryMin >= 8000000);
-    assert.ok(v.url.startsWith('https://'));
-    assert.equal(v.title.includes('\u2014'), false);
-    assert.equal(v.description.includes('\u2014'), false);
-  }
+test('CURATED_TECH_VACANCIES ships empty so no dummy vacancies appear in Auto Job Scout', () => {
+  assert.deepEqual(CURATED_TECH_VACANCIES, []);
 });

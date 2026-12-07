@@ -62,7 +62,7 @@ export const LinkedInAssistantView: React.FC<LinkedInAssistantViewProps> = ({ ap
 
   const candidateInfo = useMemo(() => {
     return {
-      fullName: profile?.fullName || 'Rizky Pratama',
+      fullName: profile?.fullName || 'Kandidat',
       currentRole: profile?.targetRoles?.[0] || 'Software Engineer',
       skills: profile?.skills || ['React', 'TypeScript', 'Node.js', 'PostgreSQL'],
       yearsExperience: 4,

@@ -29,6 +29,8 @@ export interface GlobalSearchModalProps {
   onSelectLead?: (lead: JobLead) => void;
 }
 
+const DEFAULT_RECENT_SEARCHES = ['Remote', 'Hybrid', 'Interview'];
+
 export function GlobalSearchModal({
   isOpen,
   onClose,
@@ -47,9 +49,9 @@ export function GlobalSearchModal({
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('junction_recent_searches');
-      return saved ? JSON.parse(saved) : ['Frontend', 'Tokopedia', 'Remote', 'Interview'];
+      return saved ? JSON.parse(saved) : DEFAULT_RECENT_SEARCHES;
     } catch {
-      return ['Frontend', 'Tokopedia', 'Remote', 'Interview'];
+      return DEFAULT_RECENT_SEARCHES;
     }
   });
 

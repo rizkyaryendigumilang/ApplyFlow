@@ -8,76 +8,102 @@ import {
   X,
   Mail,
   Trash2,
+  RefreshCw,
 } from 'lucide-react';
+import { pb } from '../../lib/pocketbase';
+import { useTeamMembers } from '../../hooks/useTeamMembers';
+import type { TeamMemberRole, TeamMemberStatus } from '../../lib/pb-types';
 
-interface TeamMember {
+interface TeamMemberDisplay {
   id: string;
   name: string;
   email: string;
-  role: 'Admin' | 'Candidate' | 'Career Coach' | 'Recruiter';
-  status: 'Active' | 'Invited' | 'Suspended';
+  role: TeamMemberRole;
+  status: TeamMemberStatus;
   joinedAt: string;
+  isOwner?: boolean;
 }
 
 export function UserManagementView() {
-  const [members, setMembers] = useState<TeamMember[]>([
-    {
-      id: 'usr-1',
-      name: 'Rizky Aryendi Gumilang',
-      email: 'admin@applyflow.local',
-      role: 'Admin',
-      status: 'Active',
-      joinedAt: '2026-01-10',
-    },
-    {
-      id: 'usr-2',
-      name: 'Mentor Budi (Career Coach)',
-      email: 'coach.budi@applyflow.local',
-      role: 'Career Coach',
-      status: 'Active',
-      joinedAt: '2026-02-15',
-    },
-    {
-      id: 'usr-3',
-      name: 'DevOps Scout (Headhunter)',
-      email: 'talent@techscout.id',
-      role: 'Recruiter',
-      status: 'Invited',
-      joinedAt: '2026-03-01',
-    },
-  ]);
+  const { members: persistedMembers, loading, inviteMember, updateMemberStatus, removeMember } =
+    useTeamMembers();
+
+  const ownerRow: TeamMemberDisplay = {
+    id: 'usr-owner',
+    name: (pb.authStore.model?.displayName as string) || 'Pemilik Akun',
+    email: (pb.authStore.model?.email as string) || 'Mode Lokal (Offline)',
+    role: 'Admin',
+    status: 'Active',
+    joinedAt:
+      (pb.authStore.model?.created as string | undefined)?.slice(0, 10) ||
+      new Date().toISOString().slice(0, 10),
+    isOwner: true,
+  };
+
+  const members: TeamMemberDisplay[] = [
+    ownerRow,
+    ...persistedMembers.map((m) => ({
+      id: m.id,
+      name: m.name,
+      email: m.email,
+      role: m.role,
+      status: m.status,
+      joinedAt: (m.joinedAt || m.created || '').slice(0, 10) || '-',
+      isOwner: false,
+    })),
+  ];
 
   const [activeTab, setActiveTab] = useState<'members' | 'roles' | 'security'>('members');
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<TeamMember['role']>('Career Coach');
+  const [inviteRole, setInviteRole] = useState<TeamMemberRole>('Career Coach');
+  const [isSubmittingInvite, setIsSubmittingInvite] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const handleSendInvite = (e: React.FormEvent) => {
+  const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteName || !inviteEmail) return;
-
-    const newMember: TeamMember = {
-      id: `usr-${Date.now()}`,
-      name: inviteName,
-      email: inviteEmail,
-      role: inviteRole,
-      status: 'Invited',
-      joinedAt: new Date().toISOString().slice(0, 10),
-    };
-
-    setMembers([...members, newMember]);
-    setIsInviteOpen(false);
-    setInviteName('');
-    setInviteEmail('');
-    setNotice(`Undangan kolaborasi berhasil dikirim ke ${inviteEmail}`);
-    setTimeout(() => setNotice(null), 5000);
+    if (!inviteName.trim() || !inviteEmail.trim()) return;
+    setIsSubmittingInvite(true);
+    try {
+      const res = await inviteMember({
+        name: inviteName,
+        email: inviteEmail,
+        role: inviteRole,
+      });
+      setIsInviteOpen(false);
+      setInviteName('');
+      setInviteEmail('');
+      setNotice(res.message);
+      setTimeout(() => setNotice(null), 6000);
+    } catch (err) {
+      setNotice(
+        `Gagal mengirim undangan: ${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      setIsSubmittingInvite(false);
+    }
   };
 
-  const handleRemoveMember = (id: string) => {
+  const handleResendInvite = async (member: TeamMemberDisplay) => {
+    try {
+      const res = await inviteMember({
+        name: member.name,
+        email: member.email,
+        role: member.role,
+      });
+      setNotice(res.message);
+      setTimeout(() => setNotice(null), 6000);
+    } catch (err) {
+      setNotice(
+        `Gagal mengirim ulang undangan: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  };
+
+  const handleRemoveMember = async (id: string) => {
     if (confirm('Hapus akses anggota tim ini?')) {
-      setMembers(members.filter((m) => m.id !== id));
+      await removeMember(id);
     }
   };
 
@@ -200,14 +226,36 @@ export function UserManagementView() {
                     {member.joinedAt}
                   </td>
                   <td className="py-3 px-4 text-right">
-                    {member.role !== 'Admin' && (
-                      <button
-                        onClick={() => handleRemoveMember(member.id)}
-                        className="p-1.5 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
-                        title="Hapus anggota"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                    {!member.isOwner && (
+                      <div className="inline-flex items-center gap-1.5 justify-end">
+                        <button
+                          type="button"
+                          onClick={() => void handleResendInvite(member)}
+                          className="p-1.5 rounded text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 dark:hover:text-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                          title="Kirim ulang undangan"
+                        >
+                          <RefreshCw size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void updateMemberStatus(
+                              member.id,
+                              member.status === 'Suspended' ? 'Active' : 'Suspended'
+                            )
+                          }
+                          className="px-2 py-1 rounded text-[10px] font-mono border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                        >
+                          {member.status === 'Suspended' ? 'Aktifkan' : 'Nonaktifkan'}
+                        </button>
+                        <button
+                          onClick={() => void handleRemoveMember(member.id)}
+                          className="p-1.5 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                          title="Hapus anggota"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -265,31 +313,34 @@ export function UserManagementView() {
       {activeTab === 'security' && (
         <div className="p-6 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#18181b] shadow-2xs">
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-1 tracking-tight">
-            Sesi Login & Aktivitas Perangkat
+            Status Sesi & Runtime Aktif
           </h3>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-4 leading-relaxed">
-            Hentikan sesi login yang tidak dikenal dan periksa jejak alamat IP terdaftar.
+            Informasi koneksi autentikasi dan perangkat yang sedang menjalankan sesi ini secara langsung.
           </p>
 
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between p-3.5 rounded-lg border border-zinc-200/70 dark:border-zinc-800/70 bg-zinc-50/50 dark:bg-zinc-900/30 text-xs">
               <div>
-                <strong className="text-zinc-900 dark:text-zinc-100 font-semibold block">Windows 11 · Chrome 133 (Sesi Saat Ini)</strong>
-                <span className="text-zinc-500 text-[11px] block mt-0.5">Jakarta, Indonesia · IP: 182.253.110.12 · Aktif: Sekarang</span>
+                <strong className="text-zinc-900 dark:text-zinc-100 font-semibold block">
+                  {pb.authStore.isValid ? 'Sesi Terautentikasi PocketBase' : 'Mode Penyimpanan Lokal Browser'}
+                </strong>
+                <span className="text-zinc-500 text-[11px] block mt-0.5 font-mono">
+                  Akun: {(pb.authStore.model?.email as string) || 'Tanpa sesi server'} · Endpoint: {pb.baseUrl}
+                </span>
               </div>
               <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-                Sesi Ini
+                Aktif
               </span>
             </div>
 
             <div className="flex items-center justify-between p-3.5 rounded-lg border border-zinc-200/70 dark:border-zinc-800/70 bg-zinc-50/50 dark:bg-zinc-900/30 text-xs">
               <div>
-                <strong className="text-zinc-900 dark:text-zinc-100 font-semibold block">iOS 18.2 · Safari Mobile</strong>
-                <span className="text-zinc-500 text-[11px] block mt-0.5">Bandung, Indonesia · IP: 36.85.22.40 · Aktif: 2 jam lalu</span>
+                <strong className="text-zinc-900 dark:text-zinc-100 font-semibold block">Perangkat Saat Ini</strong>
+                <span className="text-zinc-500 text-[11px] block mt-0.5 break-all">
+                  {typeof navigator !== 'undefined' ? navigator.userAgent : 'Browser Runtime'}
+                </span>
               </div>
-              <button className="px-2.5 py-1 text-[11px] font-medium rounded border border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/30 transition-colors cursor-pointer">
-                Hentikan Sesi
-              </button>
             </div>
           </div>
         </div>
@@ -298,7 +349,7 @@ export function UserManagementView() {
       {/* Invite Modal */}
       {isInviteOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/40 backdrop-blur-xs animate-in fade-in duration-150" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 shadow-2xl text-zinc-900 dark:text-zinc-100 flex flex-col gap-4">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 shadow-2xl text-zinc-900 dark:text-zinc-100 flex flex-col gap-4" aria-busy={loading}>
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800">
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 flex items-center justify-center">
@@ -357,7 +408,7 @@ export function UserManagementView() {
                 </label>
                 <select
                   value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as TeamMember['role'])}
+                  onChange={(e) => setInviteRole(e.target.value as TeamMemberRole)}
                   className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-100"
                 >
                   <option value="Career Coach">Career Coach (Dapat meninjau CV dan memberi feedback)</option>
@@ -377,9 +428,10 @@ export function UserManagementView() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 text-xs font-medium rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 active:scale-[0.98] transition-all cursor-pointer"
+                  disabled={isSubmittingInvite}
+                  className="px-4 py-1.5 text-xs font-medium rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-50"
                 >
-                  Kirim Undangan
+                  {isSubmittingInvite ? 'Menyimpan...' : 'Kirim Undangan'}
                 </button>
               </div>
             </form>

@@ -14,9 +14,10 @@ import {
   FileText,
   AlertCircle,
   Link2,
+  Trash2,
 } from 'lucide-react';
 import type { Application, Status } from '../../lib/pb-types';
-import { salary } from '../../lib/utils';
+import { salary, sanitizeUrl } from '../../lib/utils';
 import { useApplicationEvents } from '../../hooks/useApplicationEvents';
 import { VendorRiskModal } from './VendorRiskModal';
 import { AtsResumeFormatterModal } from '../resume-formatter/AtsResumeFormatterModal';
@@ -50,6 +51,7 @@ export interface ApplicationDrawerProps {
   onClose: () => void;
   onUpdateStatus: (id: string, s: Status) => Promise<void>;
   onOpenFollowUp: (a: Application) => void;
+  onDelete?: (id: string) => Promise<void>;
 }
 
 export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
@@ -57,9 +59,12 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
   onClose,
   onUpdateStatus,
   onOpenFollowUp,
+  onDelete,
 }) => {
   const [activeTab, setActiveTab] = useState<'properties' | 'activity' | 'notes'>('properties');
   const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [showVendorRisk, setShowVendorRisk] = useState(false);
   const [showAtsResume, setShowAtsResume] = useState(false);
   const [showStarCoach, setShowStarCoach] = useState(false);
@@ -67,6 +72,8 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
   const { events, loading: eventsLoading } = useApplicationEvents(a.id);
 
   const curRank = STATUS_RANKS[a.status] ?? 0;
+  const safeLink = sanitizeUrl(a.link);
+  const hasSafeLink = Boolean(safeLink && safeLink !== '#');
 
   const handleStatusChange = async (newStatus: Status) => {
     setError('');
@@ -97,6 +104,21 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!onDelete || deleting) return;
+    setError('');
+    setDeleting(true);
+    try {
+      await onDelete(a.id);
+      onClose();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Gagal menghapus lamaran');
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-in fade-in duration-150 select-none"
@@ -119,11 +141,11 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
-            {a.link && (
+            {hasSafeLink && (
               <a
-                href={a.link}
+                href={safeLink}
                 target="_blank"
-                rel="noreferrer"
+                rel="noreferrer noopener"
                 className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Buka Link Lowongan Asli"
               >
@@ -221,7 +243,7 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
             onClick={() => setShowVendorRisk(true)}
             className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 transition-colors flex-shrink-0"
           >
-            <ShieldAlert size={12} className="text-purple-500" />
+            <ShieldAlert size={12} className="text-amber-500" />
             <span>Audit Vendor ({a.type})</span>
           </button>
 
@@ -229,7 +251,7 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
             onClick={() => setShowAtsResume(true)}
             className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 transition-colors flex-shrink-0"
           >
-            <Printer size={12} className="text-blue-500" />
+            <Printer size={12} className="text-zinc-600 dark:text-zinc-300" />
             <span>Format ATS</span>
           </button>
 
@@ -315,16 +337,20 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
                       <span className="text-zinc-500 flex items-center gap-2">
                         <Link2 size={13} className="text-zinc-400" /> Tautan Lowongan (Link)
                       </span>
-                      <a
-                        href={a.link.startsWith('http') ? a.link : `https://${a.link}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-mono text-zinc-800 dark:text-zinc-200 underline decoration-zinc-300 dark:decoration-zinc-700 hover:decoration-zinc-900 flex items-center gap-1 truncate max-w-[220px]"
-                        title={a.link}
-                      >
-                        <span className="truncate">{a.link.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
-                        <ExternalLink size={10} className="flex-shrink-0 opacity-70" />
-                      </a>
+                      {hasSafeLink ? (
+                        <a
+                          href={safeLink}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="font-mono text-zinc-800 dark:text-zinc-200 underline decoration-zinc-300 dark:decoration-zinc-700 hover:decoration-zinc-900 flex items-center gap-1 truncate max-w-[220px]"
+                          title={safeLink}
+                        >
+                          <span className="truncate">{a.link.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
+                          <ExternalLink size={10} className="flex-shrink-0 opacity-70" />
+                        </a>
+                      ) : (
+                        <span className="font-mono text-zinc-400">URL tidak valid</span>
+                      )}
                     </div>
                   )}
 
@@ -441,13 +467,53 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
         </div>
 
         {/* 6. Footer Button */}
-        <div className="p-4 border-t border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-900/20">
-          <button
-            onClick={onClose}
-            className="w-full py-2 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 text-xs font-semibold rounded-md shadow-2xs transition-all active:scale-[0.98]"
-          >
-            Selesai
-          </button>
+        <div className="p-4 border-t border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-900/20 space-y-2.5">
+          {onDelete && confirmDelete ? (
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/80 text-xs">
+              <span className="font-medium text-rose-800 dark:text-rose-200">
+                Hapus lamaran ini secara permanen?
+              </span>
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(false)}
+                  className="px-2.5 py-1 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 font-medium hover:bg-zinc-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={handleConfirmDelete}
+                  className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-semibold disabled:opacity-50"
+                >
+                  {deleting ? 'Menghapus...' : 'Ya, Hapus'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md border border-rose-200 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/20 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/40 text-xs font-semibold transition-colors"
+                  title="Hapus lamaran ini"
+                >
+                  <Trash2 size={13} />
+                  <span>Hapus</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 py-2 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 text-xs font-semibold rounded-md shadow-2xs transition-all active:scale-[0.98]"
+              >
+                Selesai
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 

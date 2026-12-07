@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bell,
   X,
@@ -47,6 +47,15 @@ export function NotificationCenter({
     ghostingWarningDays: 14,
     interviewReminderHours: 24,
   });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -113,6 +122,7 @@ export function NotificationCenter({
     setReadItems(updated);
     try {
       localStorage.setItem('junction_read_notifications', JSON.stringify(updated));
+      window.dispatchEvent(new Event('junction-notifications-read'));
     } catch {
       // ignore
     }
@@ -126,13 +136,22 @@ export function NotificationCenter({
     setReadItems(updated);
     try {
       localStorage.setItem('junction_read_notifications', JSON.stringify(updated));
+      window.dispatchEvent(new Event('junction-notifications-read'));
     } catch {
       // ignore
     }
   };
 
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label={isId ? 'Pusat Pemberitahuan' : 'Notification Center'}>
+    <div
+      className="overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isId ? 'Pusat Pemberitahuan' : 'Notification Center'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <aside className="drawer" style={{ width: 'min(480px, 100%)' }}>
         <div className="drawer-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

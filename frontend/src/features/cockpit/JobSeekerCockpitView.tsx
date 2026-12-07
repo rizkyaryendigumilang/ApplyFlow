@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Plus,
@@ -12,7 +12,6 @@ import {
   Zap,
   Briefcase,
   FileText,
-  Smile,
   FolderKanban,
   Clock,
   CheckCircle2,
@@ -33,6 +32,8 @@ import { cn } from '../../lib/utils';
 import {
   calculateRadarAlerts,
   calculateFunnelStats,
+  formatWorkspaceDateLabel,
+  msUntilNextJakartaMidnight,
   type RadarApp,
   type RadarInterview,
   type RadarLead,
@@ -64,19 +65,40 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
   const { profile } = useCandidateProfile();
   const { t, locale } = useI18n();
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'assigned' | 'created' | 'following' | 'activity'>('overview');
+  const [activeTab, setActiveTab] = useState<'all' | 'actions' | 'analytics'>('all');
+  const isId = locale === 'id';
 
-  const candidateName = profile?.fullName || 'Rizky';
+  const candidateName = profile?.fullName || (isId ? 'Kandidat' : 'Candidate');
 
-  const dateLabel = useMemo(() => {
-    return new Intl.DateTimeFormat(locale === 'id' ? 'id-ID' : 'en-US', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      timeZone: 'Asia/Jakarta',
-    }).format(new Date());
-  }, [locale]);
+  const [currentDate, setCurrentDate] = useState(() => new Date());
+
+  useEffect(() => {
+    let timerId: number | undefined;
+    const scheduleNextMidnight = () => {
+      timerId = window.setTimeout(() => {
+        setCurrentDate(new Date());
+        scheduleNextMidnight();
+      }, msUntilNextJakartaMidnight());
+    };
+    scheduleNextMidnight();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setCurrentDate(new Date());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  const dateLabel = useMemo(
+    () => formatWorkspaceDateLabel(currentDate, locale),
+    [currentDate, locale]
+  );
 
   // Adapt data for radar helpers
   const radarApps: RadarApp[] = useMemo(() => {
@@ -125,48 +147,46 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
   const followingCount = useMemo(() => {
     return applications.filter(
       (a) => a.status === 'Applied' || a.status === 'Screening' || a.status === 'Interview'
-    ).length || Math.min(47, applications.length || 47);
+    ).length;
   }, [applications]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 select-none">
-      {/* ========================================================
-          1. Modern Cansaas Space Header Card
-          ======================================================== */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 font-mono">
-              ApplyFlow Workspace
+      {/* 1. Modern Workspace Hero Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pt-1">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-mono">
+              {t('cockpit.eyebrow')}
             </span>
             <span className="text-zinc-300 dark:text-zinc-700">·</span>
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/80 px-2.5 py-0.5 rounded-full font-mono">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full font-mono">
               <span className="bencho-live-dot">
                 <span className="ping bg-emerald-400" />
                 <span className="core bg-emerald-500" />
               </span>
-              Live Sync
+              {isId ? 'Sinkronisasi Aktif' : 'Live Sync'}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-900 dark:text-zinc-100 tracking-tight">
-            Your workspace at a glance
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 dark:text-zinc-50 tracking-tight leading-tight">
+            {t('cockpit.welcome', { name: candidateName })}
           </h1>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed">
-            Clear view of delivery, priorities, and recent progress.
+          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed max-w-[62ch]">
+            {t('cockpit.subtitle')}
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/80 text-xs text-zinc-600 dark:text-zinc-300 font-mono tabular-nums shadow-2xs">
+        <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
+          <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-[#131317] border border-zinc-200/80 dark:border-white/[0.08] text-xs text-zinc-600 dark:text-zinc-300 font-mono tabular-nums shadow-2xs">
             <Calendar size={13} className="text-zinc-400" />
             <span>{dateLabel}</span>
           </div>
           <button
             onClick={onOpenAddModal}
-            className="flex items-center gap-2 px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 rounded-xl text-xs font-semibold shadow-sm transition-all active:scale-[0.98]"
+            className="flex items-center gap-2 px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 rounded-xl text-xs font-semibold shadow-2xs transition-all active:scale-[0.975]"
           >
             <Plus size={14} />
-            <span>Create New Work</span>
+            <span>{t('sidebar.createNewWork')}</span>
             <span className="bencho-kbd bg-zinc-800 text-zinc-300 dark:bg-zinc-200 dark:text-zinc-700 border-zinc-700 dark:border-zinc-300">
               N
             </span>
@@ -174,108 +194,107 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
         </div>
       </div>
 
-      {/* ========================================================
-          2. Underline Navigation Tabs (Exact Cansaas Space)
-          ======================================================== */}
-      <div className="flex items-center gap-6 border-b border-zinc-200 dark:border-zinc-800 text-xs font-medium">
-        {[
-          { key: 'overview', label: 'Overview' },
-          { key: 'assigned', label: 'Assigned' },
-          { key: 'created', label: 'Created' },
-          { key: 'following', label: 'Following' },
-          { key: 'activity', label: 'Activity' },
-        ].map((tab) => {
-          const isActive = activeTab === tab.key;
-          return (
+      {/* 2. Purposeful Workspace Lens Switcher (Arc UI Segmented Pills) */}
+      <div className="flex items-center justify-between gap-3 flex-wrap border-b border-zinc-200/75 dark:border-white/[0.07] pb-3.5">
+        <div className="arc-pill-group">
+          {[
+            { key: 'all', label: isId ? 'Semua Ringkasan' : 'All Overview' },
+            { key: 'actions', label: isId ? 'Prioritas & Jadwal' : 'Actions & Interviews' },
+            { key: 'analytics', label: isId ? 'Analitik & Panduan' : 'Analytics & Flow' },
+          ].map((tab) => (
             <button
               key={tab.key}
+              type="button"
               onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={cn(
-                'pb-2.5 transition-all relative font-medium text-xs',
-                isActive
-                  ? 'text-zinc-900 dark:text-zinc-100 font-bold border-b-2 border-blue-600'
-                  : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'
-              )}
+              className={`arc-pill-button px-3.5 py-1.5 text-xs ${
+                activeTab === tab.key ? 'active' : ''
+              }`}
             >
               {tab.label}
             </button>
-          );
-        })}
+          ))}
+        </div>
+
+        <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 tabular-nums">
+          {isId
+            ? `${applications.length} lamaran tercatat · ${interviews.length} wawancara`
+            : `${applications.length} applications tracked · ${interviews.length} interviews`}
+        </span>
       </div>
 
-      {/* ========================================================
-          3. Squircle Metric Row (4 Sleek Cards from Reference)
-          ======================================================== */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {/* Card 1: Created */}
+      {/* 3. High-Signal Monochrome + Emerald Metric Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         <div
           onClick={() => onNavigateTo('pipeline')}
-          className="p-4 rounded-2xl bg-white dark:bg-[#151518] border border-zinc-200/80 dark:border-white/[0.08] shadow-2xs flex items-center gap-3.5 hover:shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 transition-all cursor-pointer"
+          className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#131317] border border-zinc-200/80 dark:border-white/[0.08] shadow-2xs flex items-center gap-2.5 sm:gap-3.5 hover:border-zinc-300 dark:hover:border-white/[0.16] active:scale-[0.985] transition-all cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 flex items-center justify-center text-white shadow-sm shadow-emerald-500/20 flex-shrink-0">
-            <FileText size={20} />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] flex items-center justify-center text-zinc-700 dark:text-zinc-200 flex-shrink-0">
+            <FileText size={16} />
           </div>
-          <div>
-            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">Created</span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-zinc-900 dark:text-zinc-100 tracking-tight">
-              {applications.length || 158}
+          <div className="min-w-0">
+            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block leading-tight">
+              {isId ? 'Total Peluang' : 'Total Applications'}
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 tracking-tight">
+              {applications.length}
             </span>
           </div>
         </div>
 
-        {/* Card 2: Following */}
         <div
           onClick={() => onNavigateTo('pipeline')}
-          className="p-4 rounded-2xl bg-white dark:bg-[#151518] border border-zinc-200/80 dark:border-white/[0.08] shadow-2xs flex items-center gap-3.5 hover:shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 transition-all cursor-pointer"
+          className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#131317] border border-zinc-200/80 dark:border-white/[0.08] shadow-2xs flex items-center gap-2.5 sm:gap-3.5 hover:border-zinc-300 dark:hover:border-white/[0.16] active:scale-[0.985] transition-all cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-white shadow-sm shadow-blue-500/20 flex-shrink-0">
-            <Smile size={20} />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] flex items-center justify-center text-zinc-700 dark:text-zinc-200 flex-shrink-0">
+            <Briefcase size={16} />
           </div>
-          <div>
-            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">Following</span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-zinc-900 dark:text-zinc-100 tracking-tight">
+          <div className="min-w-0">
+            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block leading-tight">
+              {isId ? 'Proses Berjalan' : 'Active Funnel'}
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 tracking-tight">
               {followingCount}
             </span>
           </div>
         </div>
 
-        {/* Card 3: Project Progress */}
         <div
-          onClick={() => onNavigateTo('pipeline')}
-          className="p-4 rounded-2xl bg-white dark:bg-[#151518] border border-zinc-200/80 dark:border-white/[0.08] shadow-2xs flex items-center gap-3.5 hover:shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 transition-all cursor-pointer"
+          onClick={() => onNavigateTo('analytics')}
+          className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#131317] border border-zinc-200/80 dark:border-white/[0.08] shadow-2xs flex items-center gap-2.5 sm:gap-3.5 hover:border-zinc-300 dark:hover:border-white/[0.16] active:scale-[0.985] transition-all cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-400 to-rose-500 flex items-center justify-center text-white shadow-sm shadow-orange-500/20 flex-shrink-0">
-            <FolderKanban size={20} />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-zinc-200/70 dark:border-white/[0.08] flex items-center justify-center text-zinc-700 dark:text-zinc-200 flex-shrink-0">
+            <FolderKanban size={16} />
           </div>
-          <div>
-            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">Project Progress</span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-zinc-900 dark:text-zinc-100 tracking-tight">
+          <div className="min-w-0">
+            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block leading-tight">
+              {t('cockpit.responseRate')}
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-zinc-950 dark:text-zinc-50 tracking-tight">
               {funnelStats.responseRatePercent}%
             </span>
           </div>
         </div>
 
-        {/* Card 4: Active Offers */}
         <div
           onClick={() => onNavigateTo('offers')}
-          className="p-4 rounded-2xl bg-white dark:bg-[#151518] border border-zinc-200/80 dark:border-white/[0.08] shadow-2xs flex items-center gap-3.5 hover:shadow-xs hover:border-zinc-300 dark:hover:border-zinc-700 transition-all cursor-pointer"
+          className="p-3 sm:p-4 rounded-2xl bg-white dark:bg-[#131317] border border-emerald-500/25 dark:border-emerald-500/20 shadow-2xs flex items-center gap-2.5 sm:gap-3.5 hover:border-emerald-500/45 active:scale-[0.985] transition-all cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center text-white shadow-sm shadow-purple-500/20 flex-shrink-0">
-            <Sparkles size={20} />
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/12 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 flex-shrink-0">
+            <Sparkles size={16} />
           </div>
-          <div>
-            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block">Active Offers</span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-zinc-900 dark:text-zinc-100 tracking-tight">
-              {funnelStats.offerCount || 2}
+          <div className="min-w-0">
+            <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 block leading-tight">
+              {isId ? 'Penawaran Aktif' : 'Active Offers'}
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 tracking-tight">
+              {funnelStats.offerCount}
             </span>
           </div>
         </div>
       </div>
 
-      {/* ========================================================
-          4. Cansaas Analytics Bento Grid (Bar & Donut Charts)
-          ======================================================== */}
-      {activeTab === 'overview' && (
+      {/* 4. Analytics Bento Grid */}
+      {(activeTab === 'all' || activeTab === 'analytics') && (
         <CansaasAnalyticsBento
           applications={applications}
           onNavigateTo={onNavigateTo}
@@ -283,10 +302,8 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
         />
       )}
 
-      {/* ========================================================
-          5. Interactive Guided Funnel Path (Alur 4 Langkah Mudah)
-          ======================================================== */}
-      {(activeTab === 'overview' || activeTab === 'assigned') && (
+      {/* 5. Interactive Guided Funnel Path */}
+      {(activeTab === 'all' || activeTab === 'analytics') && (
         <div className="horizonx-card p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800/80 pb-3">
             <div>
@@ -435,10 +452,8 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================
-          6. High Priority Action Center (Radar)
-          ======================================================== */}
-      {(activeTab === 'overview' || activeTab === 'assigned') && (
+      {/* 6. High Priority Action Center (Radar) */}
+      {(activeTab === 'all' || activeTab === 'actions') && (
         <DailyAttentionRadar
           alerts={radarAlerts}
           onNavigateToPipeline={() => onNavigateTo('pipeline')}
@@ -451,10 +466,8 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
         />
       )}
 
-      {/* ========================================================
-          7. Kalender Wawancara & Pengingat (.ics)
-          ======================================================== */}
-      {(activeTab === 'overview' || activeTab === 'following') && (
+      {/* 7. Kalender Wawancara & Pengingat (.ics) */}
+      {(activeTab === 'all' || activeTab === 'actions') && (
         <InterviewCalendarWidget
           interviews={interviews}
           applications={applications}
@@ -464,10 +477,8 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
         />
       )}
 
-      {/* ========================================================
-          8. Intelligence Row: Momentum & LinkedIn Quota
-          ======================================================== */}
-      {(activeTab === 'overview' || activeTab === 'created') && (
+      {/* 8. Intelligence Row: Momentum & LinkedIn Quota */}
+      {(activeTab === 'all' || activeTab === 'analytics') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <FunnelMomentumWidget stats={funnelStats} />
 
@@ -487,10 +498,8 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================
-          9. Feed Row: AI Job Scout & Real THP Offer Comparator
-          ======================================================== */}
-      {activeTab === 'overview' && (
+      {/* 9. Feed Row: AI Job Scout & Real THP Offer Comparator */}
+      {(activeTab === 'all' || activeTab === 'analytics') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <JobScoutMiniFeedWidget
             jobLeads={jobLeads}
@@ -505,10 +514,8 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================
-          10. Top 5 Priority Applications Queue
-          ======================================================== */}
-      {(activeTab === 'overview' || activeTab === 'created') && (
+      {/* 10. Top 5 Priority Applications Queue */}
+      {(activeTab === 'all' || activeTab === 'actions') && (
         <PriorityActionList
           applications={applications}
           onSelectApplication={onSelectApplication}

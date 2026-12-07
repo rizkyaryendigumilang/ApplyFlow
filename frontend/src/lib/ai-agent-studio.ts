@@ -1,5 +1,18 @@
-import type { CandidateProfile, Application, CVArtifact } from './pb-types';
-import { extractSkillsFromText, extractStatedSalary } from './job-hunter';
+import type { CandidateProfile, CVArtifact } from './pb-types';
+import { extractSkillsFromText, extractStatedSalary } from './job-hunter.ts';
+import { sanitizeAiText } from './sanitize-ai-input.ts';
+
+/**
+ * Yields control back to the browser event loop so rendering & user input stay responsive.
+ */
+export async function yieldToMain(): Promise<void> {
+  const g = globalThis as { scheduler?: { yield?: () => Promise<void> } };
+  if (typeof g.scheduler?.yield === 'function') {
+    await g.scheduler.yield();
+    return;
+  }
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
 
 // Tech Equivalence Graph for Partial / Transferable Matching
 export const TECH_EQUIVALENCE_MAP: { [key: string]: string[] } = {
@@ -77,119 +90,155 @@ export interface StarQuestionPrep {
   interviewerLooksFor: string;
 }
 
+function rankSingleJob(
+  rawJob: RawJobInput,
+  candidateSkillsLower: string[],
+  targetRolesLower: string[],
+  profile: CandidateProfile
+): RankedJobLead {
+  const job: RawJobInput = {
+    ...rawJob,
+    title: sanitizeAiText(rawJob.title, 200) || 'Lowongan',
+    company: sanitizeAiText(rawJob.company, 200) || 'Perusahaan Terverifikasi',
+    rawJd: sanitizeAiText(rawJob.rawJd),
+  };
+
+  const jdLower = job.rawJd.toLowerCase();
+  const titleLower = job.title.toLowerCase();
+
+  // Dealbreaker check
+  const dealbreakers: string[] = [];
+  for (const db of profile.dealbreakers || []) {
+    const dbLower = db.toLowerCase().trim();
+    if (dbLower && jdLower.includes(dbLower)) {
+      dealbreakers.push(db);
+    }
+  }
+  if (/\b(judi|slot|casino|gambling|taruhan)\b/i.test(jdLower)) {
+    dealbreakers.push('Industri Judi / Gambling terdeteksi');
+  }
+  if (profile.preferredModes.includes('Remote') && !profile.preferredModes.includes('On-site')) {
+    if (/\b(100%\s*on-?site|strictly\s*wfo|must\s*work\s*from\s*office)\b/i.test(jdLower)) {
+      dealbreakers.push('Wajib 100% WFO / On-site');
+    }
+  }
+
+  // Salary check
+  const statedSalary = extractStatedSalary(job.rawJd);
+  let salaryVerdict: string | undefined;
+  if (statedSalary && statedSalary.max && profile.minSalary) {
+    if (statedSalary.max < profile.minSalary) {
+      dealbreakers.push(
+        `Gaji maksimal (Rp ${(statedSalary.max / 1000000).toFixed(1)}M) di bawah batas minimum (Rp ${(profile.minSalary / 1000000).toFixed(1)}M)`
+      );
+    } else {
+      salaryVerdict = `Rp ${(statedSalary.min || 0) / 1000000}M - ${(statedSalary.max || 0) / 1000000}M (Memenuhi syarat)`;
+    }
+  }
+
+  // Skill extraction & matching with Equivalence
+  const jdSkills = extractSkillsFromText(job.rawJd, profile.skills);
+  const matchedSkills: string[] = [];
+  const equivalentSkills: { requested: string; candidateHas: string }[] = [];
+  const missingSkills: string[] = [];
+
+  for (const jdSkill of jdSkills) {
+    const jdSkillLower = jdSkill.toLowerCase();
+    if (candidateSkillsLower.includes(jdSkillLower)) {
+      matchedSkills.push(jdSkill);
+    } else {
+      const equivalents = TECH_EQUIVALENCE_MAP[jdSkillLower] || [];
+      const foundEquiv = equivalents.find((eq) => candidateSkillsLower.includes(eq));
+      if (foundEquiv) {
+        equivalentSkills.push({ requested: jdSkill, candidateHas: foundEquiv });
+      } else {
+        missingSkills.push(jdSkill);
+      }
+    }
+  }
+
+  // Title / Seniority alignment
+  let roleAlignment = 50;
+  for (const tr of targetRolesLower) {
+    if (titleLower.includes(tr) || tr.includes(titleLower)) {
+      roleAlignment = 100;
+      break;
+    }
+    const words = tr.split(/\s+/);
+    const matched = words.filter((w) => titleLower.includes(w));
+    if (matched.length > 0) {
+      roleAlignment = Math.max(roleAlignment, Math.round((matched.length / words.length) * 85));
+    }
+  }
+
+  // Score calculation
+  const totalJdSkills = jdSkills.length || 1;
+  const effectiveSkillScore = Math.round(
+    ((matchedSkills.length * 1.0 + equivalentSkills.length * 0.75) / totalJdSkills) * 100
+  );
+
+  let matchScore = Math.round(effectiveSkillScore * 0.55 + roleAlignment * 0.35 + 10);
+  matchScore = Math.min(100, Math.max(10, matchScore));
+
+  if (dealbreakers.length > 0) {
+    matchScore = Math.min(35, matchScore);
+  }
+
+  let tier: RankedJobLead['tier'] = 'tier_2_moderate';
+  if (dealbreakers.length > 0 || matchScore < 55) {
+    tier = 'tier_3_dealbreaker';
+  } else if (matchScore >= 80) {
+    tier = 'tier_1_high';
+  }
+
+  const summary = `${matchedSkills.length} skill cocok langsung, ${equivalentSkills.length} transferable, ${missingSkills.length} belum tercover.`;
+
+  return {
+    input: job,
+    matchScore,
+    tier,
+    matchedSkills,
+    equivalentSkills,
+    missingSkills,
+    dealbreakers,
+    roleAlignment,
+    salaryVerdict,
+    summary,
+  };
+}
+
 // 1. Batch Fit Ranking Engine (/rank)
 export function rankJobBatch(
   jobs: RawJobInput[],
   profile: CandidateProfile
 ): RankedJobLead[] {
-  const candidateSkillsLower = (profile.skills || []).map(s => s.toLowerCase().trim());
-  const targetRolesLower = (profile.targetRoles || []).map(r => r.toLowerCase().trim());
+  const candidateSkillsLower = (profile.skills || []).map((s) => s.toLowerCase().trim());
+  const targetRolesLower = (profile.targetRoles || []).map((r) => r.toLowerCase().trim());
 
-  const ranked: RankedJobLead[] = jobs.map(job => {
-    const jdLower = job.rawJd.toLowerCase();
-    const titleLower = job.title.toLowerCase();
+  const ranked = jobs.map((job) =>
+    rankSingleJob(job, candidateSkillsLower, targetRolesLower, profile)
+  );
+  return ranked.sort((a, b) => b.matchScore - a.matchScore);
+}
 
-    // Dealbreaker check
-    const dealbreakers: string[] = [];
-    for (const db of profile.dealbreakers || []) {
-      const dbLower = db.toLowerCase().trim();
-      if (dbLower && jdLower.includes(dbLower)) {
-        dealbreakers.push(db);
-      }
+/**
+ * Non-blocking async batch ranker that yields to main thread between jobs.
+ */
+export async function rankJobBatchAsync(
+  jobs: RawJobInput[],
+  profile: CandidateProfile
+): Promise<RankedJobLead[]> {
+  await yieldToMain();
+  const candidateSkillsLower = (profile.skills || []).map((s) => s.toLowerCase().trim());
+  const targetRolesLower = (profile.targetRoles || []).map((r) => r.toLowerCase().trim());
+
+  const ranked: RankedJobLead[] = [];
+  for (let i = 0; i < jobs.length; i++) {
+    ranked.push(rankSingleJob(jobs[i], candidateSkillsLower, targetRolesLower, profile));
+    if (i < jobs.length - 1) {
+      await yieldToMain();
     }
-    if (/\b(judi|slot|casino|gambling|taruhan)\b/i.test(jdLower)) {
-      dealbreakers.push('Industri Judi / Gambling terdeteksi');
-    }
-    if (profile.preferredModes.includes('Remote') && !profile.preferredModes.includes('On-site')) {
-      if (/\b(100%\s*on-?site|strictly\s*wfo|must\s*work\s*from\s*office)\b/i.test(jdLower)) {
-        dealbreakers.push('Wajib 100% WFO / On-site');
-      }
-    }
-
-    // Salary check
-    const statedSalary = extractStatedSalary(job.rawJd);
-    let salaryVerdict: string | undefined;
-    if (statedSalary && statedSalary.max && profile.minSalary) {
-      if (statedSalary.max < profile.minSalary) {
-        dealbreakers.push(`Gaji maksimal (Rp ${(statedSalary.max / 1000000).toFixed(1)}M) di bawah batas minimum (Rp ${(profile.minSalary / 1000000).toFixed(1)}M)`);
-      } else {
-        salaryVerdict = `Rp ${(statedSalary.min || 0) / 1000000}M - ${(statedSalary.max || 0) / 1000000}M (Memenuhi syarat)`;
-      }
-    }
-
-    // Skill extraction & matching with Equivalence
-    const jdSkills = extractSkillsFromText(job.rawJd, profile.skills);
-    const matchedSkills: string[] = [];
-    const equivalentSkills: { requested: string; candidateHas: string }[] = [];
-    const missingSkills: string[] = [];
-
-    for (const jdSkill of jdSkills) {
-      const jdSkillLower = jdSkill.toLowerCase();
-      if (candidateSkillsLower.includes(jdSkillLower)) {
-        matchedSkills.push(jdSkill);
-      } else {
-        // Check equivalence map
-        const equivalents = TECH_EQUIVALENCE_MAP[jdSkillLower] || [];
-        const foundEquiv = equivalents.find(eq => candidateSkillsLower.includes(eq));
-        if (foundEquiv) {
-          equivalentSkills.push({ requested: jdSkill, candidateHas: foundEquiv });
-        } else {
-          missingSkills.push(jdSkill);
-        }
-      }
-    }
-
-    // Title / Seniority alignment
-    let roleAlignment = 50;
-    for (const tr of targetRolesLower) {
-      if (titleLower.includes(tr) || tr.includes(titleLower)) {
-        roleAlignment = 100;
-        break;
-      }
-      const words = tr.split(/\s+/);
-      const matched = words.filter(w => titleLower.includes(w));
-      if (matched.length > 0) {
-        roleAlignment = Math.max(roleAlignment, Math.round((matched.length / words.length) * 85));
-      }
-    }
-
-    // Score calculation
-    const totalJdSkills = jdSkills.length || 1;
-    const effectiveSkillScore = Math.round(
-      ((matchedSkills.length * 1.0 + equivalentSkills.length * 0.75) / totalJdSkills) * 100
-    );
-
-    let matchScore = Math.round(effectiveSkillScore * 0.55 + roleAlignment * 0.35 + 10);
-    matchScore = Math.min(100, Math.max(10, matchScore));
-
-    if (dealbreakers.length > 0) {
-      matchScore = Math.min(35, matchScore);
-    }
-
-    let tier: RankedJobLead['tier'] = 'tier_2_moderate';
-    if (dealbreakers.length > 0 || matchScore < 55) {
-      tier = 'tier_3_dealbreaker';
-    } else if (matchScore >= 80) {
-      tier = 'tier_1_high';
-    }
-
-    const summary = `${matchedSkills.length} skill cocok langsung, ${equivalentSkills.length} transferable, ${missingSkills.length} belum tercover.`;
-
-    return {
-      input: job,
-      matchScore,
-      tier,
-      matchedSkills,
-      equivalentSkills,
-      missingSkills,
-      dealbreakers,
-      roleAlignment,
-      salaryVerdict,
-      summary,
-    };
-  });
-
-  // Sort descending by score
+  }
   return ranked.sort((a, b) => b.matchScore - a.matchScore);
 }
 
@@ -237,6 +286,28 @@ ${profile.headline?.split(' ')[0] || 'Kandidat'}`;
     recommendedCvLabel: bestCv,
     highlightedBullets: bullets,
   };
+}
+
+/**
+ * Non-blocking async two-agent drafter & reviewer loop.
+ */
+export async function runDrafterReviewerAsync(
+  job: RawJobInput,
+  ranked: RankedJobLead,
+  profile: CandidateProfile,
+  cvs: CVArtifact[]
+): Promise<{ drafter: DrafterOutput; reviewer: ReviewerCritique }> {
+  await yieldToMain();
+  const safeJob: RawJobInput = {
+    ...job,
+    title: sanitizeAiText(job.title, 200),
+    company: sanitizeAiText(job.company, 200),
+    rawJd: sanitizeAiText(job.rawJd),
+  };
+  const drafter = runDrafterAgent(safeJob, ranked, profile, cvs);
+  await yieldToMain();
+  const reviewer = runReviewerAgent(safeJob, drafter, ranked);
+  return { drafter, reviewer };
 }
 
 // 3. Reviewer Agent (/apply Step B - Quality & Anti-Slop Audit)
@@ -383,4 +454,19 @@ export function generateStarInterviewPrep(
       },
     },
   ];
+}
+
+export async function generateStarInterviewPrepAsync(
+  job: RawJobInput,
+  ranked: RankedJobLead,
+  profile: CandidateProfile
+): Promise<StarQuestionPrep[]> {
+  await yieldToMain();
+  const safeJob: RawJobInput = {
+    ...job,
+    title: sanitizeAiText(job.title, 200),
+    company: sanitizeAiText(job.company, 200),
+    rawJd: sanitizeAiText(job.rawJd),
+  };
+  return generateStarInterviewPrep(safeJob, ranked, profile);
 }

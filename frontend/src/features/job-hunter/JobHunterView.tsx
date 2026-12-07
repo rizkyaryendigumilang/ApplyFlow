@@ -22,7 +22,10 @@ import {
 import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { useJobLeads } from '../../hooks/useJobLeads';
 import { evaluateJobFit } from '../../lib/job-hunter';
+import { yieldToMain } from '../../lib/ai-agent-studio';
+import { inspectAndSanitizeAiInput } from '../../lib/sanitize-ai-input';
 import { parseJobUrlHeuristics } from '../../lib/job-scout-engine';
+import { sanitizeUrl } from '../../lib/utils';
 import { CandidateProfileModal } from './CandidateProfileModal';
 import { AtsResumeFormatterModal } from '../resume-formatter/AtsResumeFormatterModal';
 import { WebClipperModal } from './WebClipperModal';
@@ -134,12 +137,15 @@ export function JobHunterView({
     }
   };
 
-  const handleEvaluate = (e: React.FormEvent) => {
+  const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveTitle = jobTitle.trim() || 'Posisi Terdeteksi';
-    const effectiveCompany = company.trim() || (jobUrl ? 'Perusahaan (Via Link)' : 'Perusahaan Menunggu Konfirmasi');
+    const inspectedJd = inspectAndSanitizeAiInput(rawJd);
+    const effectiveTitle = inspectAndSanitizeAiInput(jobTitle, 200).clean || 'Posisi Terdeteksi';
+    const effectiveCompany =
+      inspectAndSanitizeAiInput(company, 200).clean ||
+      (jobUrl ? 'Perusahaan (Via Link)' : 'Perusahaan Menunggu Konfirmasi');
 
-    if (!rawJd.trim()) {
+    if (!inspectedJd.clean) {
       setStatusMessage('Silakan masukkan Deskripsi Lowongan & Persyaratan (JD) untuk mengevaluasi.');
       return;
     }
@@ -149,13 +155,19 @@ export function JobHunterView({
     setIsSavedToMain(false);
 
     try {
-      const { matchScore, evaluation } = evaluateJobFit(rawJd, effectiveTitle, effectiveCompany, profile);
+      await yieldToMain();
+      const { matchScore, evaluation } = evaluateJobFit(
+        inspectedJd.clean,
+        effectiveTitle,
+        effectiveCompany,
+        profile
+      );
       const leadData: Omit<JobLead, 'id'> = {
         title: effectiveTitle,
         company: effectiveCompany,
         url: jobUrl.trim() || undefined,
         workMode,
-        rawJd: rawJd.trim(),
+        rawJd: inspectedJd.clean,
         source: /jobstreet/i.test(jobUrl)
           ? 'jobstreet'
           : /linkedin/i.test(jobUrl)
@@ -166,10 +178,13 @@ export function JobHunterView({
         status: matchScore >= 80 ? 'shortlisted' : 'inbox',
       };
       setCurrentLead(leadData);
+      const sanitizeNote = inspectedJd.modified
+        ? ' [Peringatan keamanan: pola instruksi mencurigakan telah disaring]'
+        : '';
       setStatusMessage(
         `Evaluasi selesai. Skor kesesuaian: ${matchScore}% (${evaluation.verdict
           .replace('_', ' ')
-          .toUpperCase()}).`
+          .toUpperCase()}).${sanitizeNote}`
       );
     } finally {
       setIsEvaluating(false);
@@ -477,9 +492,9 @@ export function JobHunterView({
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
                       {currentLead.company} · {currentLead.workMode}
                     </p>
-                    {currentLead.url && (
+                    {currentLead.url && sanitizeUrl(currentLead.url) !== '#' && (
                       <a
-                        href={currentLead.url}
+                        href={sanitizeUrl(currentLead.url)}
                         target="_blank"
                         rel="noreferrer noopener"
                         className="inline-flex items-center gap-1 text-[11px] text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200 underline font-mono pt-1"

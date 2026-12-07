@@ -114,9 +114,50 @@ export function generateMorningBriefingText({
   }
 
   msg += `💡 <i>Catatan: Mengirimkan pesan tindak lanjut secara santun 5-7 hari setelah melamar terbukti meningkatkan respons rekruter.</i>\n\n`;
-  msg += `🔗 <a href="http://localhost:5173">Buka Junction Career CRM</a>`;
+  const appOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://localhost:5173';
+  msg += `🔗 <a href="${appOrigin}">Buka Junction Career CRM</a>`;
 
   return msg;
+}
+
+export interface TelegramServerConfig {
+  telegramChatId: string;
+  telegramBotConfigured: boolean;
+  notifyDailyBriefing?: boolean;
+  notifyOnInterview?: boolean;
+  notifyOnStatusChange?: boolean;
+  notifyOnGhostingWarning?: boolean;
+  notifyOnHighFitLead?: boolean;
+}
+
+export async function fetchTelegramServerConfig(): Promise<TelegramServerConfig | null> {
+  if (!pb.authStore?.isValid || !pb.authStore.token) return null;
+  try {
+    return await pb.send<TelegramServerConfig>('/api/junction/telegram/config', {
+      method: 'GET',
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function saveTelegramServerConfig(payload: {
+  telegramChatId?: string;
+  telegramBotToken?: string;
+  clearBotToken?: boolean;
+  notifyDailyBriefing?: boolean;
+  notifyOnInterview?: boolean;
+  notifyOnStatusChange?: boolean;
+  notifyOnGhostingWarning?: boolean;
+  notifyOnHighFitLead?: boolean;
+}): Promise<TelegramServerConfig & { success: boolean }> {
+  return pb.send<TelegramServerConfig & { success: boolean }>('/api/junction/telegram/config', {
+    method: 'POST',
+    body: payload,
+  });
 }
 
 export async function sendTelegramMessage({
@@ -134,41 +175,48 @@ export async function sendTelegramMessage({
     return { success: false, message: 'Telegram Chat ID belum diisi.' };
   }
 
-  // 1. Try Backend API first if available
-  try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (pb.authStore && pb.authStore.isValid && pb.authStore.token) {
-      headers['Authorization'] = `Bearer ${pb.authStore.token}`;
-    }
+  const trimmedToken = botToken && botToken.trim() !== '[CONFIGURED]' ? botToken.trim() : '';
 
-    const res = await fetch('/api/junction/telegram/send', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        chatId: chatId.trim(),
-        botToken: botToken?.trim(),
-        message: text,
-        parseMode,
-      }),
-    });
+  // 1. Authenticated users must dispatch strictly through PocketBase proxy (Zero-Token Leakage)
+  if (pb.authStore?.isValid && pb.authStore.token) {
+    try {
+      const res = await fetch('/api/junction/telegram/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${pb.authStore.token}`,
+        },
+        body: JSON.stringify({
+          chatId: chatId.trim(),
+          ...(trimmedToken ? { botToken: trimmedToken } : {}),
+          message: text,
+          parseMode,
+        }),
+      });
 
-    if (res.ok) {
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return {
+          success: true,
+          message: `Pesan berhasil dikirim via proxy server ke Chat ID ${chatId} (ID: ${data.messageId || 'OK'})`,
+        };
+      }
       return {
-        success: true,
-        message: `Pesan berhasil dikirim via server ke Chat ID ${chatId} (ID: ${data.messageId || 'OK'})`,
+        success: false,
+        message: data.message || `Gagal mengirim lewat server proxy (HTTP ${res.status})`,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: `Proxy server Telegram tidak dapat dihubungi: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
-  } catch (_) {
-    // Backend endpoint not reachable or running standalone frontend
   }
 
-  // 2. Direct client-side fetch to Telegram Bot API if botToken provided
-  if (botToken && botToken.trim()) {
+  // 2. Standalone / offline preview fallback with transient in-memory token only
+  if (trimmedToken) {
     try {
-      const tgRes = await fetch(`https://api.telegram.org/bot${botToken.trim()}/sendMessage`, {
+      const tgRes = await fetch(`https://api.telegram.org/bot${trimmedToken}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -183,14 +231,13 @@ export async function sendTelegramMessage({
       if (tgData.ok) {
         return {
           success: true,
-          message: `Berhasil terkirim langsung ke Telegram (Message ID: ${tgData.result?.message_id})`,
-        };
-      } else {
-        return {
-          success: false,
-          message: `Telegram API error: ${tgData.description || 'Gagal mengirim pesan'}`,
+          message: `Berhasil terkirim (Mode Offline Preview, Message ID: ${tgData.result?.message_id})`,
         };
       }
+      return {
+        success: false,
+        message: `Telegram API error: ${tgData.description || 'Gagal mengirim pesan'}`,
+      };
     } catch (err) {
       return {
         success: false,
@@ -202,7 +249,7 @@ export async function sendTelegramMessage({
   // 3. Fallback demo simulation if running local without external bot token
   return {
     success: true,
-    message: `[Mode Simulasi] Briefing siap dikirim ke Chat ID ${chatId}. Untuk pengiriman nyata, masukkan Bot Token Telegram Anda di pengaturan.`,
+    message: `[Mode Simulasi] Briefing siap dikirim ke Chat ID ${chatId}. Masuk ke akun PocketBase untuk enkripsi AES-256 dan pengiriman via proxy server.`,
   };
 }
 

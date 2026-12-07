@@ -55,21 +55,21 @@ export const FunnelMomentumWidget: React.FC<FunnelMomentumWidgetProps> = ({ stat
           <div>
             <div className="flex justify-between text-xs mb-1">
               <span className="text-zinc-600 dark:text-zinc-400">2. Applied / Terkirim</span>
-              <span className="font-semibold text-blue-600 dark:text-blue-400 font-mono">
+              <span className="font-semibold text-zinc-700 dark:text-zinc-300 font-mono tabular-nums">
                 {stats.appliedCount} lamaran
               </span>
             </div>
-            <Progress value={stats.appliedCount} max={Math.max(1, total)} indicatorClassName="bg-blue-500" />
+            <Progress value={stats.appliedCount} max={Math.max(1, total)} indicatorClassName="bg-zinc-600 dark:bg-zinc-400" />
           </div>
 
           <div>
             <div className="flex justify-between text-xs mb-1">
               <span className="text-zinc-600 dark:text-zinc-400">3. Screening HR</span>
-              <span className="font-semibold text-purple-600 dark:text-purple-400 font-mono">
+              <span className="font-semibold text-teal-700 dark:text-teal-400 font-mono tabular-nums">
                 {stats.screeningCount} sesi
               </span>
             </div>
-            <Progress value={stats.screeningCount} max={Math.max(1, total)} indicatorClassName="bg-purple-500" />
+            <Progress value={stats.screeningCount} max={Math.max(1, total)} indicatorClassName="bg-teal-500" />
           </div>
 
           <div>

@@ -17,14 +17,14 @@ import {
   Sliders,
   ExternalLink,
 } from 'lucide-react';
-import type { Application, ApplicationDraft, CandidateProfile, CVArtifact } from '../../lib/pb-types';
+import type { Application, ApplicationDraft } from '../../lib/pb-types';
 import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { useCVArtifacts } from '../../hooks/useCVArtifacts';
+import { inspectAndSanitizeAiInput } from '../../lib/sanitize-ai-input';
 import {
-  rankJobBatch,
-  runDrafterAgent,
-  runReviewerAgent,
-  generateStarInterviewPrep,
+  rankJobBatchAsync,
+  runDrafterReviewerAsync,
+  generateStarInterviewPrepAsync,
   type RawJobInput,
   type RankedJobLead,
   type DrafterOutput,
@@ -37,8 +37,6 @@ interface AiAgentStudioViewProps {
   onNavigateToPipeline: () => void;
 }
 
-const SAMPLE_BATCH_INPUT: RawJobInput[] = [];
-
 export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }: AiAgentStudioViewProps) {
   const { profile } = useCandidateProfile();
   const { cvs } = useCVArtifacts();
@@ -47,7 +45,7 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Data States
-  const [rawJobs, setRawJobs] = useState<RawJobInput[]>(SAMPLE_BATCH_INPUT);
+  const [rawJobs, setRawJobs] = useState<RawJobInput[]>([]);
   const [bulkTextInput, setBulkTextInput] = useState('');
   const [rankedResults, setRankedResults] = useState<RankedJobLead[]>([]);
   const [selectedJob, setSelectedJob] = useState<RankedJobLead | null>(null);
@@ -62,48 +60,71 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
   // Interview STAR States
   const [starQuestions, setStarQuestions] = useState<StarQuestionPrep[]>([]);
   const [expandedQuestion, setExpandedQuestion] = useState<string>('q-1');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [sanitizationNotice, setSanitizationNotice] = useState<string | null>(null);
 
-  // Step 1: Run Batch Ranker
-  const handleRunBatchRank = () => {
-    let jobsToRank = [...rawJobs];
-    if (bulkTextInput.trim()) {
-      // Split by separator '---' if user provided multiple
-      const sections = bulkTextInput.split(/---|\n{3,}/).filter(s => s.trim().length > 20);
-      if (sections.length > 0) {
-        jobsToRank = sections.map((sec, i) => ({
-          id: `custom-${i}`,
-          title: sec.split('\n')[0].replace(/^#+|\*+/g, '').trim() || `Lowongan ${i + 1}`,
-          company: 'Perusahaan Terverifikasi',
-          workMode: /remote/i.test(sec) ? 'Remote' : /hybrid/i.test(sec) ? 'Hybrid' : 'On-site',
-          rawJd: sec.trim(),
-        }));
+  // Step 1: Run Async Batch Ranker with Prompt Injection Sanitization
+  const handleRunBatchRank = async () => {
+    if (isProcessing) return;
+    setIsProcessing(true);
+    setSanitizationNotice(null);
+    try {
+      let jobsToRank = [...rawJobs];
+      if (bulkTextInput.trim()) {
+        const inspected = inspectAndSanitizeAiInput(bulkTextInput);
+        if (inspected.modified) {
+          setSanitizationNotice(
+            `Konten mencurigakan otomatis disaring sebelum diproses agen AI (${inspected.removedSignals.join(', ')}).`
+          );
+        }
+        const sections = inspected.clean.split(/---|\n{3,}/).filter((s) => s.trim().length > 20);
+        if (sections.length > 0) {
+          jobsToRank = sections.map((sec, i) => ({
+            id: `custom-${i}`,
+            title: sec.split('\n')[0].replace(/^#+|\*+/g, '').trim() || `Lowongan ${i + 1}`,
+            company: 'Perusahaan Terverifikasi',
+            workMode: /remote/i.test(sec) ? 'Remote' : /hybrid/i.test(sec) ? 'Hybrid' : 'On-site',
+            rawJd: sec.trim(),
+          }));
+        }
       }
+
+      const results = await rankJobBatchAsync(jobsToRank, profile);
+      setRankedResults(results);
+      setSelectedJob(results[0] || null);
+      setActiveStep(2);
+    } finally {
+      setIsProcessing(false);
     }
-
-    const results = rankJobBatch(jobsToRank, profile);
-    setRankedResults(results);
-    setSelectedJob(results[0] || null);
-    setActiveStep(2);
   };
 
-  // Step 2 -> Step 3: Trigger Two-Agent Drafter & Reviewer Loop
-  const handleSelectJobForApplication = (lead: RankedJobLead) => {
+  // Step 2 -> Step 3: Trigger Two-Agent Drafter & Reviewer Loop asynchronously
+  const handleSelectJobForApplication = async (lead: RankedJobLead) => {
+    if (isProcessing) return;
+    setIsProcessing(true);
     setSelectedJob(lead);
-    const drafter = runDrafterAgent(lead.input, lead, profile, cvs);
-    const reviewer = runReviewerAgent(lead.input, drafter, lead);
-
-    setDrafterResult(drafter);
-    setReviewerResult(reviewer);
-    setActiveLetter(reviewer.refinedLetter);
-    setActiveStep(3);
+    try {
+      const { drafter, reviewer } = await runDrafterReviewerAsync(lead.input, lead, profile, cvs);
+      setDrafterResult(drafter);
+      setReviewerResult(reviewer);
+      setActiveLetter(reviewer.refinedLetter);
+      setActiveStep(3);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
-  // Step 3 -> Step 4: Advance to STAR Interview Prep
-  const handleAdvanceToInterviewPrep = () => {
-    if (!selectedJob) return;
-    const questions = generateStarInterviewPrep(selectedJob.input, selectedJob, profile);
-    setStarQuestions(questions);
-    setActiveStep(4);
+  // Step 3 -> Step 4: Advance to STAR Interview Prep asynchronously
+  const handleAdvanceToInterviewPrep = async () => {
+    if (!selectedJob || isProcessing) return;
+    setIsProcessing(true);
+    try {
+      const questions = await generateStarInterviewPrepAsync(selectedJob.input, selectedJob, profile);
+      setStarQuestions(questions);
+      setActiveStep(4);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   // Promote to Pipeline action
@@ -242,11 +263,19 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
               <button
                 type="button"
                 className="primary compact-btn"
+                disabled={isProcessing}
                 onClick={handleRunBatchRank}
               >
-                Jalankan Batch Fit Ranking (/rank) <ArrowRight size={14} />
+                {isProcessing ? 'Memproses AI Ranking...' : 'Jalankan Batch Fit Ranking (/rank)'}{' '}
+                <ArrowRight size={14} />
               </button>
             </div>
+            {sanitizationNotice && (
+              <div className="slop-alert-box" style={{ marginTop: 12 }}>
+                <ShieldAlert size={14} />
+                <span>{sanitizationNotice}</span>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -309,13 +338,14 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
                   <div className="card-actions-row">
                     <button
                       className="primary compact-btn"
-                      disabled={lead.tier === 'tier_3_dealbreaker'}
+                      disabled={lead.tier === 'tier_3_dealbreaker' || isProcessing}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleSelectJobForApplication(lead);
+                        void handleSelectJobForApplication(lead);
                       }}
                     >
-                      Buka Drafter-Reviewer Studio (/apply) <ArrowRight size={13} />
+                      {isProcessing ? 'Menyusun Draf...' : 'Buka Drafter-Reviewer Studio (/apply)'}{' '}
+                      <ArrowRight size={13} />
                     </button>
                   </div>
                 </div>
@@ -435,9 +465,14 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
               {/* Advance to Step 4 button */}
               <button
                 className="advance-interview-btn"
+                disabled={isProcessing}
                 onClick={handleAdvanceToInterviewPrep}
               >
-                <span>Siapkan Latihan Wawancara untuk Peran Ini (/interview)</span>
+                <span>
+                  {isProcessing
+                    ? 'Menyiapkan Simulasi STAR...'
+                    : 'Siapkan Latihan Wawancara untuk Peran Ini (/interview)'}
+                </span>
                 <ArrowRight size={15} />
               </button>
             </div>

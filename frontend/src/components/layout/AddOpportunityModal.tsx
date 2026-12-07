@@ -14,7 +14,8 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { Application, ApplicationDraft, Status } from '../../lib/pb-types';
-import { cn } from '../../lib/utils';
+import { cn, parsePaySummary, sanitizeUrl } from '../../lib/utils';
+import { pb } from '../../lib/pocketbase';
 import { useI18n } from '../../lib/i18n';
 
 export interface AddOpportunityModalProps {
@@ -73,34 +74,9 @@ export const AddOpportunityModal: React.FC<AddOpportunityModalProps> = ({ onClos
     setBusy(true);
 
     try {
-      let salaryPeriod: Application['salaryPeriod'] = 'monthly';
-      let salaryMin = 0;
-      let salaryMax = 0;
-
-      const trimmedPay = pay.trim();
-      if (trimmedPay) {
-        if (
-          trimmedPay.toLowerCase().includes('/hr') ||
-          trimmedPay.toLowerCase().includes('hr') ||
-          trimmedPay.toLowerCase().includes('hour')
-        ) {
-          salaryPeriod = 'hourly';
-        } else if (
-          trimmedPay.toLowerCase().includes('/yr') ||
-          trimmedPay.toLowerCase().includes('annual') ||
-          trimmedPay.toLowerCase().includes('thn')
-        ) {
-          salaryPeriod = 'annual';
-        }
-
-        const digitsMatch = trimmedPay.replace(/[,.]/g, '').match(/\d+/g);
-        if (digitsMatch && digitsMatch.length > 0) {
-          salaryMin = parseInt(digitsMatch[0], 10) || 0;
-          if (digitsMatch.length > 1) {
-            salaryMax = parseInt(digitsMatch[1], 10) || 0;
-          }
-        }
-      }
+      const { salaryPeriod, salaryMin, salaryMax, pay: normalizedPay } = parsePaySummary(pay);
+      const cleanedLink = sanitizeUrl(link.trim());
+      const safeLink = cleanedLink && cleanedLink !== '#' ? cleanedLink : undefined;
 
       await onAdd({
         company: company.trim(),
@@ -109,7 +85,7 @@ export const AddOpportunityModal: React.FC<AddOpportunityModalProps> = ({ onClos
         notes: notes.trim() || undefined,
         type,
         mode,
-        pay: trimmedPay || undefined,
+        pay: normalizedPay,
         salaryMin,
         salaryMax,
         salaryPeriod,
@@ -117,10 +93,10 @@ export const AddOpportunityModal: React.FC<AddOpportunityModalProps> = ({ onClos
         sentAt: new Date().toISOString().slice(0, 10),
         nextFollowUp: dueDate || undefined,
         cvVersion: 'CV-Tech-v1',
-        link: link.trim() || undefined,
+        link: safeLink,
         contactName: contactName.trim() || undefined,
         contact: contact.trim() || undefined,
-        jobSource: link.trim() ? 'Company Website' : 'Direct / Referral',
+        jobSource: safeLink ? 'Company Website' : 'Direct / Referral',
         applicationMethod: 'Manual',
       });
 
@@ -387,7 +363,11 @@ export const AddOpportunityModal: React.FC<AddOpportunityModalProps> = ({ onClos
                 <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-bold">
                   <User size={11} />
                 </div>
-                <span className="truncate">Rizky Aryendi</span>
+                <span className="truncate">
+                  {(pb.authStore.model?.displayName as string) ||
+                    (pb.authStore.model?.email as string) ||
+                    (locale === 'id' ? 'Anda' : 'You')}
+                </span>
                 <span className="ml-auto text-[10px] text-zinc-400 font-mono">
                   {locale === 'id' ? 'Pemilik' : 'Owner'}
                 </span>

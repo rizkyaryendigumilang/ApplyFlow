@@ -98,35 +98,18 @@ const INDONESIAN_LABOR_RULES: ContractRule[] = [
   },
 ];
 
-const SAMPLE_CONTRACT_TEXT = `SURAT PERJANJIAN KERJA WAKTU TERTENTU (PKWT)
-Nomor: 082/HR-PKWT/X/2026
+export function ContractInspectorModal(props: ContractInspectorModalProps) {
+  if (!props.isOpen) return null;
+  return <ContractInspectorModalContent {...props} />;
+}
 
-Antara PT Inovasi Solusi Digital dengan Karyawan.
-Pasal 3: Jangka Waktu & Masa Percobaan
-Perjanjian kerja ini berlaku selama 12 (dua belas) bulan terhitung sejak tanggal masuk, dengan masa percobaan (probation) selama 3 (tiga) bulan pertama.
-
-Pasal 6: Penahanan Ijazah
-Untuk menjamin keseriusan dan kelangsungan kontrak kerja, Karyawan wajib menyerahkan Ijazah Asli pendidikan terakhir kepada Perusahaan selama masa kontrak berlaku.
-
-Pasal 8: Pengunduran Diri & Penalti
-Apabila Karyawan mengundurkan diri sebelum masa kontrak 12 bulan berakhir, Karyawan wajib membayar denda penalti sebesar Rp 35.000.000 (tiga puluh lima juta rupiah) kepada Perusahaan secara tunai. Karyawan juga melepaskan hak atas uang kompensasi PKWT di akhir masa kerja.
-
-Pasal 10: Waktu Kerja & Lembur
-Karyawan wajib siap sedia bekerja lembur apabila dibutuhkan oleh sistem, di mana upah lembur dianggap sudah termasuk ke dalam gaji pokok bulanan tanpa kompensasi tambahan.
-
-Pasal 12: Non-Compete
-Setelah berhenti bekerja, Karyawan dilarang bekerja di perusahaan kompetitor atau industri sejenis selama jangka waktu 2 tahun.`;
-
-export function ContractInspectorModal({
-  isOpen,
+function ContractInspectorModalContent({
   onClose,
   application,
   onSaveInspection,
 }: ContractInspectorModalProps) {
-  if (!isOpen) return null;
-
   const [contractText, setContractText] = useState(
-    application?.contractInspection?.notes || SAMPLE_CONTRACT_TEXT
+    application?.contractInspection?.notes || ''
   );
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -384,20 +367,22 @@ export function ContractInspectorModal({
               <label style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: '#777c73' }}>
                 Paste Offering Letter / Draf PKWT Text
               </label>
-              <button
-                type="button"
-                onClick={() => setContractText(SAMPLE_CONTRACT_TEXT)}
-                style={{
-                  fontSize: '11px',
-                  background: 'none',
-                  border: 'none',
-                  color: '#18181b',
-                  cursor: 'pointer',
-                  textDecoration: 'underline',
-                }}
-              >
-                Muat Contoh Draf Bermasalah
-              </button>
+              {contractText.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setContractText('')}
+                  style={{
+                    fontSize: '11px',
+                    background: 'none',
+                    border: 'none',
+                    color: '#71717a',
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                  }}
+                >
+                  Bersihkan Teks
+                </button>
+              )}
             </div>
 
             {contractText.length > 50000 && (

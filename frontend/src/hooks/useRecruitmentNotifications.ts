@@ -6,13 +6,11 @@ import { parseJobStreetNotification } from '../lib/jobstreet-parser';
 const STORAGE_KEY_NOTIFS = 'career_crm_recruitment_notifications';
 const STORAGE_KEY_GMAIL = 'career_crm_gmail_connection';
 
-const SEED_NOTIFICATIONS: RecruitmentNotification[] = [];
-
 const DEFAULT_GMAIL: GmailConnection = {
   id: 'gmail-conn-default',
-  email: 'candidate.career@gmail.com',
+  email: '',
   syncStatus: 'idle',
-  lastSyncedAt: new Date().toISOString(),
+  lastSyncedAt: '',
   autoCreateApplication: true,
 };
 
@@ -20,9 +18,9 @@ export function useRecruitmentNotifications() {
   const [notifications, setNotifications] = useState<RecruitmentNotification[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_NOTIFS);
-      return saved ? JSON.parse(saved) : SEED_NOTIFICATIONS;
+      return saved ? JSON.parse(saved) : [];
     } catch {
-      return SEED_NOTIFICATIONS;
+      return [];
     }
   });
 
@@ -45,10 +43,8 @@ export function useRecruitmentNotifications() {
         pb.collection('recruitment_notifications').getFullList<RecruitmentNotification>({ sort: '-created' }),
         pb.collection('gmail_connections').getFullList<GmailConnection>({ limit: 1 }),
       ]);
-      if (notifs.length > 0) {
-        setNotifications(notifs);
-        localStorage.setItem(STORAGE_KEY_NOTIFS, JSON.stringify(notifs));
-      }
+      setNotifications(notifs);
+      localStorage.setItem(STORAGE_KEY_NOTIFS, JSON.stringify(notifs));
       if (conns.length > 0) {
         setGmailConnection(conns[0]);
         localStorage.setItem(STORAGE_KEY_GMAIL, JSON.stringify(conns[0]));
@@ -184,11 +180,17 @@ export function useRecruitmentNotifications() {
 
     if (!isOfflineMode() && pb.authStore.isValid) {
       try {
+        const { id: _tempId, created: _tempCreated, ...createPayload } = notifRecord;
         const savedRecord = await pb.collection('recruitment_notifications').create<RecruitmentNotification>({
-          ...notifRecord,
+          ...createPayload,
+          isRead: false,
           owner: pb.authStore.model?.id,
         });
-        setNotifications(prev => prev.map(n => (n.id === notifRecord.id ? savedRecord : n)));
+        setNotifications(prev => {
+          const updated = prev.map(n => (n.id === notifRecord.id ? savedRecord : n));
+          localStorage.setItem(STORAGE_KEY_NOTIFS, JSON.stringify(updated));
+          return updated;
+        });
       } catch (err) {
         console.error('Failed to save recruitment notification to PocketBase:', err);
       }
@@ -211,6 +213,106 @@ export function useRecruitmentNotifications() {
     }
   };
 
+  const markNotificationRead = async (id: string) => {
+    const readAt = new Date().toISOString();
+    const updated = notifications.map(n => (n.id === id ? { ...n, isRead: true, readAt } : n));
+    setNotifications(updated);
+    localStorage.setItem(STORAGE_KEY_NOTIFS, JSON.stringify(updated));
+
+    if (!isOfflineMode() && pb.authStore.isValid && !id.startsWith('seed-') && !id.startsWith('notif-')) {
+      try {
+        await pb.collection('recruitment_notifications').update(id, { isRead: true, readAt });
+      } catch (err) {
+        console.error('Failed to mark notification read:', err);
+      }
+    }
+  };
+
+  const connectGmailWithOAuth = async (): Promise<{
+    connection: GmailConnection;
+    syncedCount?: number;
+  }> => {
+    if (isOfflineMode() || !pb.authStore.isValid) {
+      throw new Error('Masuk ke akun PocketBase terlebih dahulu untuk menghubungkan OAuth Gmail.');
+    }
+
+    const authResult = await pb.collection('users').authWithOAuth2({
+      provider: 'google',
+      scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+    });
+    const meta = (authResult?.meta || {}) as {
+      email?: string;
+      accessToken?: string;
+      refreshToken?: string;
+      expiry?: string;
+    };
+
+    if (!meta.accessToken && !meta.refreshToken) {
+      throw new Error(
+        'Google OAuth2 tidak mengembalikan token Gmail. Pastikan provider Google aktif dan Google Client ID dikonfigurasi di Admin PocketBase.'
+      );
+    }
+
+    const saved = (await pb.send('/api/junction/gmail/connect', {
+      method: 'POST',
+      body: {
+        email: meta.email || (pb.authStore.model?.email as string) || '',
+        accessToken: meta.accessToken || '',
+        refreshToken: meta.refreshToken || '',
+        tokenExpiry: meta.expiry || '',
+        autoCreateApplication: gmailConnection.autoCreateApplication ?? true,
+      },
+    })) as GmailConnection;
+
+    setGmailConnection(saved);
+    localStorage.setItem(STORAGE_KEY_GMAIL, JSON.stringify(saved));
+
+    try {
+      const syncRes = (await pb.send('/api/junction/gmail/sync', { method: 'POST' })) as {
+        syncedCount?: number;
+        lastSyncedAt?: string;
+      };
+      await fetchAll();
+      return { connection: saved, syncedCount: syncRes?.syncedCount || 0 };
+    } catch {
+      return { connection: saved, syncedCount: 0 };
+    }
+  };
+
+  const triggerGmailSync = async (): Promise<{
+    syncedCount: number;
+    matchedCount: number;
+    createdCount: number;
+    lastSyncedAt?: string;
+  }> => {
+    if (isOfflineMode() || !pb.authStore.isValid) {
+      throw new Error('Mode lokal aktif. Masuk ke server PocketBase untuk menyinkronkan Gmail.');
+    }
+    const res = (await pb.send('/api/junction/gmail/sync', {
+      method: 'POST',
+    })) as {
+      syncedCount?: number;
+      matchedCount?: number;
+      createdCount?: number;
+      lastSyncedAt?: string;
+    };
+    await fetchAll();
+    return {
+      syncedCount: res?.syncedCount || 0,
+      matchedCount: res?.matchedCount || 0,
+      createdCount: res?.createdCount || 0,
+      lastSyncedAt: res?.lastSyncedAt,
+    };
+  };
+
+  const disconnectGmail = async () => {
+    setGmailConnection(DEFAULT_GMAIL);
+    localStorage.removeItem(STORAGE_KEY_GMAIL);
+    if (!isOfflineMode() && pb.authStore.isValid) {
+      await pb.send('/api/junction/gmail/disconnect', { method: 'POST' });
+    }
+  };
+
   return {
     notifications,
     gmailConnection,
@@ -218,6 +320,10 @@ export function useRecruitmentNotifications() {
     updateGmailSetting,
     processRawNotificationText,
     deleteNotification,
+    markNotificationRead,
+    connectGmailWithOAuth,
+    triggerGmailSync,
+    disconnectGmail,
     reload: fetchAll,
   };
 }

@@ -19,9 +19,9 @@ function parseJobPostingText(text: string): {
   location: string;
 } {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  let title = lines[0] || 'Software Engineer';
-  let company = lines[1] || 'Tech Enterprise';
-  let location = 'Indonesia / Remote';
+  let title = lines[0] || '';
+  let company = lines[1] || '';
+  let location = '';
 
   for (const line of lines.slice(0, 8)) {
     if (/(pt\b|inc\b|ltd\b|corp\b|tech\b|technologies|solutions|group)/i.test(line)) {
@@ -42,12 +42,15 @@ export interface WebClipperModalProps {
   onImportLead: (lead: Omit<JobLead, 'id'>) => Promise<void>;
 }
 
-export function WebClipperModal({
-  isOpen,
+export function WebClipperModal(props: WebClipperModalProps) {
+  if (!props.isOpen) return null;
+  return <WebClipperModalContent {...props} />;
+}
+
+function WebClipperModalContent({
   onClose,
   onImportLead,
 }: WebClipperModalProps) {
-  if (!isOpen) return null;
 
   const [activeTab, setActiveTab] = useState<'bookmarklet' | 'quickpaste'>('bookmarklet');
   const [pasteText, setPasteText] = useState('');

@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import type { Application } from '../../lib/pb-types';
-import { salary } from '../../lib/utils';
+import { salary, sanitizeUrl } from '../../lib/utils';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { SearchX, ExternalLink, Mail, Upload, Download, FileSpreadsheet } from 'lucide-react';
 import { parseCSVToApplications, exportApplicationsToCSV, triggerDownload } from '../../lib/data-transfer';
@@ -14,9 +14,9 @@ export interface JobTableProps {
 
 const statusStyles: Record<string, string> = {
   Wishlist: 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
-  Applied: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
-  Viewed: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800',
-  Screening: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800',
+  Applied: 'bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700',
+  Viewed: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800',
+  Screening: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800',
   Interview: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
   Offer: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
   Rejected: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
@@ -25,8 +25,8 @@ const statusStyles: Record<string, string> = {
 
 const typeStyles: Record<string, string> = {
   'Full-time': 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
-  'Part-time': 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800',
-  Contract: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800',
+  'Part-time': 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
+  Contract: 'bg-zinc-100 text-zinc-800 border-zinc-300 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700',
   'In-house': 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
   'Vendor / Outsource': 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
 };
@@ -35,7 +35,7 @@ const modeStyles: Record<string, string> = {
   Remote: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
   'In-person': 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
   'On-site': 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700',
-  Hybrid: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
+  Hybrid: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800',
 };
 
 export const JobTable: React.FC<JobTableProps> = ({
@@ -160,9 +160,8 @@ export const JobTable: React.FC<JobTableProps> = ({
                 ? a.link.replace(/^https?:\/\//, '').replace(/\/$/, '')
                 : '';
 
-              const fullUrl = a.link
-                ? a.link.startsWith('http') ? a.link : `https://${a.link}`
-                : '';
+              const fullUrl = sanitizeUrl(a.link);
+              const hasSafeUrl = Boolean(fullUrl && fullUrl !== '#');
 
               return (
                 <tr
@@ -189,14 +188,14 @@ export const JobTable: React.FC<JobTableProps> = ({
 
                   {/* 3. Link */}
                   <td className="py-3 px-3.5">
-                    {a.link ? (
+                    {hasSafeUrl ? (
                       <a
                         href={fullUrl}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noreferrer noopener"
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 underline decoration-zinc-300 dark:decoration-zinc-700 hover:decoration-zinc-800 text-[11px] truncate max-w-[130px]"
-                        title={a.link}
+                        title={fullUrl}
                       >
                         <span className="truncate">{displayLink}</span>
                         <ExternalLink size={10} className="flex-shrink-0 opacity-70" />

@@ -28,6 +28,7 @@ import {
 import type { Module } from '../../App';
 import { useI18n } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
+import { isOfflineMode } from '../../lib/pocketbase';
 
 export interface TwentyTopBarProps {
   currentModule: Module;
@@ -88,7 +89,7 @@ export const TwentyTopBar: React.FC<TwentyTopBarProps> = ({
   const moduleTitle = t(meta.labelKey) !== meta.labelKey ? t(meta.labelKey) : meta.fallbackLabel;
 
   return (
-    <header className="twenty-topbar sticky top-0 z-30 h-[52px] bg-white/80 dark:bg-[#111114]/80 backdrop-blur-xl border-b border-zinc-200/70 dark:border-white/[0.08] px-4 flex items-center justify-between gap-4 select-none">
+    <header className="twenty-topbar sticky top-0 z-30 h-[56px] bg-white/75 dark:bg-[#0c0c0f]/75 backdrop-blur-xl saturate-150 border-b border-zinc-200/75 dark:border-white/[0.08] shadow-[inset_0_-1px_0_rgba(0,0,0,0.03)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] px-4 sm:px-6 flex items-center justify-between gap-4 select-none">
       {/* Left side: Mobile menu toggle + View title + Breadcrumbs */}
       <div className="flex items-center gap-3 min-w-0">
         <button
@@ -150,10 +151,10 @@ export const TwentyTopBar: React.FC<TwentyTopBarProps> = ({
       </div>
 
       {/* Right side: Sync state, Theme switch, Notifications, Shortcuts, Language, and + New button */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
         {/* Bencho live status ping indicator */}
         <div
-          className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100/70 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/50"
+          className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100/70 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/50 whitespace-nowrap"
           title={loading ? t('nav.syncing') : t('nav.syncReady')}
         >
           <span className="bencho-live-dot">
@@ -166,11 +167,13 @@ export const TwentyTopBar: React.FC<TwentyTopBarProps> = ({
               </>
             )}
           </span>
-          <span className="tracking-tight">{loading ? 'Syncing...' : 'Live PB'}</span>
+          <span className="tracking-tight">
+            {loading ? 'Syncing...' : isOfflineMode() ? 'Mode Lokal' : 'Live PB'}
+          </span>
         </div>
 
         {/* Arc UI Bilingual Switcher (ID / EN) */}
-        <div className="arc-pill-group text-[10px] font-semibold">
+        <div className="hidden sm:inline-flex arc-pill-group text-[10px] font-semibold">
           <button
             type="button"
             onClick={() => setLocale('id')}
@@ -231,7 +234,7 @@ export const TwentyTopBar: React.FC<TwentyTopBarProps> = ({
         {/* Primary Action Button: + New Opportunity */}
         <button
           onClick={onOpenAddModal}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 rounded-md text-xs font-semibold shadow-2xs active:scale-[0.975] transition-all"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-950 rounded-md text-xs font-semibold shadow-2xs active:scale-[0.975] transition-all whitespace-nowrap flex-shrink-0"
           title={`${t('topbar.newOpportunity')} (N)`}
         >
           <Plus size={14} />

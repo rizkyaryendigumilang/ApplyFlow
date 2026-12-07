@@ -51,8 +51,12 @@ interface ResumeEducation {
   honors?: string;
 }
 
-export function AtsResumeFormatterModal({
-  isOpen,
+export function AtsResumeFormatterModal(props: AtsResumeFormatterProps) {
+  if (!props.isOpen) return null;
+  return <AtsResumeFormatterModalContent {...props} />;
+}
+
+function AtsResumeFormatterModalContent({
   onClose,
   profile,
   targetApplication,
@@ -61,27 +65,27 @@ export function AtsResumeFormatterModal({
   initialEvidence,
   onSaveCvArtifact,
 }: AtsResumeFormatterProps) {
-  if (!isOpen) return null;
 
   // Header Details
   const [fullName, setFullName] = useState(
-    profile?.fullName || (pb.authStore.model?.displayName as string) || 'Rizky Alamsyah'
+    profile?.fullName || (pb.authStore.model?.displayName as string) || ''
   );
   const [targetTitle, setTargetTitle] = useState(
     targetApplication?.position ||
       targetJobPosting?.title ||
       profile?.headline ||
-      'Senior DevOps & Cloud Platform Engineer'
+      profile?.targetRoles?.[0] ||
+      ''
   );
   const [targetCompany] = useState(
     targetApplication?.company || targetJobPosting?.company || ''
   );
-  const [email, setEmail] = useState((pb.authStore.model?.email as string) || 'rizky.alamsyah@example.com');
-  const [phone, setPhone] = useState(profile?.phone || '+62 812-3456-7890');
-  const [location, setLocation] = useState(profile?.location || 'Jakarta, Indonesia');
-  const [linkedin, setLinkedin] = useState(profile?.linkedinUrl || 'linkedin.com/in/rizky-alamsyah');
-  const [github, setGithub] = useState(profile?.githubUrl || 'github.com/rizky-cloud');
-  const [portfolio, setPortfolio] = useState(profile?.portfolioUrl || 'rizkyalamsyah.dev');
+  const [email, setEmail] = useState((pb.authStore.model?.email as string) || '');
+  const [phone, setPhone] = useState(profile?.phone || '');
+  const [location, setLocation] = useState(profile?.location || '');
+  const [linkedin, setLinkedin] = useState(profile?.linkedinUrl || '');
+  const [github, setGithub] = useState(profile?.githubUrl || '');
+  const [portfolio, setPortfolio] = useState(profile?.portfolioUrl || '');
 
   // Styling & Density Controls
   const [template, setTemplate] = useState<'harvard-classic' | 'modern-tech'>('harvard-classic');
@@ -91,62 +95,119 @@ export function AtsResumeFormatterModal({
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  // Resume Content
-  const [summary, setSummary] = useState(
-    profile?.experienceSummary ||
-      `Senior DevOps & Cloud Platform Engineer with 5+ years of experience designing and operating multi-tenant Kubernetes platforms and AWS infrastructure. Proven track record of reducing deployment cycle times by 65% and maintaining 99.98% platform uptime across high-throughput distributed systems.`
+  // Resume Content (strictly derived from real profile/application data; never fabricated)
+  const [summary, setSummary] = useState(profile?.experienceSummary || '');
+
+  const [skillsLanguages, setSkillsLanguages] = useState(
+    profile?.skills?.length ? profile.skills.join(', ') : ''
+  );
+  const [skillsFrameworks, setSkillsFrameworks] = useState('');
+  const [skillsCloud, setSkillsCloud] = useState('');
+  const [skillsDatabases, setSkillsDatabases] = useState('');
+  const [skillsMethodologies, setSkillsMethodologies] = useState('');
+
+  const [experiences, setExperiences] = useState<ResumeExperience[]>(() =>
+    initialEvidence?.trim()
+      ? [
+          {
+            id: 'exp-1',
+            company: targetCompany || '',
+            role: targetTitle || '',
+            period: '',
+            location: profile?.location || '',
+            bullets: initialEvidence
+              .split('\n')
+              .map((line) => line.trim())
+              .filter(Boolean),
+          },
+        ]
+      : []
   );
 
-  const [skillsLanguages, setSkillsLanguages] = useState('Go, TypeScript, Python, Bash, SQL');
-  const [skillsFrameworks, setSkillsFrameworks] = useState('React, Node.js, Echo, Gin, gRPC, REST APIs');
-  const [skillsCloud, setSkillsCloud] = useState('Kubernetes, Docker, AWS (EKS, RDS, S3), Terraform, CI/CD, Helm');
-  const [skillsDatabases, setSkillsDatabases] = useState('PostgreSQL, Redis, SQLite, Kafka');
-  const [skillsMethodologies, setSkillsMethodologies] = useState('System Design, Microservices, SRE, GitOps, TDD, Agile');
+  const [education, setEducation] = useState<ResumeEducation[]>(() => {
+    if (!profile?.educationSummary) return [];
+    if (typeof profile.educationSummary === 'string') {
+      try {
+        const parsed = JSON.parse(profile.educationSummary) as {
+          school?: string;
+          degree?: string;
+          period?: string;
+          location?: string;
+          gpa?: number | string;
+        };
+        if (parsed && typeof parsed === 'object' && (parsed.school || parsed.degree)) {
+          return [
+            {
+              id: 'edu-1',
+              institution: parsed.school || '',
+              degree: parsed.degree || '',
+              period: parsed.period || '',
+              location: parsed.location || '',
+              honors: parsed.gpa ? `GPA: ${parsed.gpa}` : undefined,
+            },
+          ];
+        }
+      } catch {
+        // Treat plain string as institution/summary text
+      }
+      return [
+        {
+          id: 'edu-1',
+          institution: profile.educationSummary,
+          degree: '',
+          period: '',
+          location: '',
+        },
+      ];
+    }
+    return [];
+  });
 
-  const [experiences, setExperiences] = useState<ResumeExperience[]>([
-    {
-      id: 'exp-1',
-      company: 'Tokopedia / GoTo Group',
-      role: 'Senior DevOps & Platform Engineer',
-      period: 'Jan 2022 - Present',
-      location: 'Jakarta, Indonesia',
-      bullets: [
-        'Architected and scaled Kubernetes clusters hosting 120+ microservices, sustaining 45,000 req/sec peak traffic during flash-sale campaigns with zero downtime.',
-        'Engineered GitOps delivery pipelines via GitHub Actions and ArgoCD, slashing average release lead time from 45 minutes to 7 minutes.',
-        'Optimized AWS cloud infrastructure and spot instance provisioning, reducing monthly compute expenditures by $28,000 (32% savings).',
-        'Implemented Prometheus and Grafana observability stack with automated PagerDuty alert routing, improving MTTR by 42%.',
-      ],
-    },
-    {
-      id: 'exp-2',
-      company: 'Traveloka',
-      role: 'Cloud Infrastructure & SRE Engineer',
-      period: 'Jul 2019 - Dec 2021',
-      location: 'Jakarta, Indonesia',
-      bullets: [
-        'Spearheaded migration of legacy EC2 monolithic services to containerized Docker workloads on Amazon EKS.',
-        'Formulated infrastructure-as-code modules using Terraform for automated multi-region VPC and database replication.',
-        'Collaborated with security teams to enforce IAM least-privilege policies and automated vulnerability scanning in CI/CD.',
-      ],
-    },
-  ]);
+  const [certifications, setCertifications] = useState<string[]>(
+    Array.isArray(profile?.certifications) ? profile.certifications.map(String) : []
+  );
 
-  const [education, setEducation] = useState<ResumeEducation[]>([
-    {
-      id: 'edu-1',
-      institution: 'Universitas Indonesia',
-      degree: 'Bachelor of Science in Computer Science',
-      period: '2015 - 2019',
-      location: 'Depok, Indonesia',
-      honors: 'GPA: 3.84 / 4.00 · Cum Laude',
-    },
-  ]);
+  const updateExperienceField = (
+    expIndex: number,
+    patch: Partial<Omit<ResumeExperience, 'id' | 'bullets'>>
+  ) => {
+    setExperiences((prev) =>
+      prev.map((item, idx) => (idx === expIndex ? { ...item, ...patch } : item))
+    );
+  };
 
-  const [certifications, setCertifications] = useState<string[]>([
-    'AWS Certified Solutions Architect (Professional)',
-    'Certified Kubernetes Administrator (CKA), Linux Foundation',
-    'HashiCorp Certified: Terraform Associate',
-  ]);
+  const addExperienceEntry = () => {
+    setExperiences((prev) => [
+      ...prev,
+      {
+        id: `exp-${Date.now()}`,
+        company: '',
+        role: '',
+        period: '',
+        location: profile?.location || '',
+        bullets: [''],
+      },
+    ]);
+  };
+
+  const addEducationEntry = () => {
+    setEducation((prev) => [
+      ...prev,
+      {
+        id: `edu-${Date.now()}`,
+        institution: '',
+        degree: '',
+        period: '',
+        location: '',
+      },
+    ]);
+  };
+
+  const updateEducationField = (expIndex: number, patch: Partial<ResumeEducation>) => {
+    setEducation((prev) =>
+      prev.map((item, idx) => (idx === expIndex ? { ...item, ...patch } : item))
+    );
+  };
 
   const updateExperienceBullet = (expIndex: number, bulletIndex: number, newText: string) => {
     const updated = [...experiences];
@@ -175,13 +236,10 @@ export function AtsResumeFormatterModal({
 
   const applyXyzTemplate = (expIndex: number, bulletIndex: number) => {
     const xyzTemplates = [
-      'Architected multi-region Kubernetes cluster deployment on AWS, scaling to 45,000 req/sec during peak traffic with zero downtime.',
-      'Engineered automated GitOps delivery pipelines via GitHub Actions and ArgoCD, slashing release cycle time from 45 minutes to 7 minutes.',
-      'Optimized cloud resource allocation and spot-instance scheduling with Karpenter, reducing monthly compute expenditures by $28,000 (32% savings).',
-      'Spearheaded Prometheus & Grafana observability overhaul with automated alert escalation, improving platform MTTR by 42%.',
+      'Engineered [solusi teknis] untuk meningkatkan reliabilitas layanan dari [X] ke [99.9%] serta memangkas latensi 40%.',
+      'Automated alur build dan pengujian CI/CD, mengurangi waktu rilis dari 45 menit menjadi 7 menit per sprint.',
     ];
-    const picked = xyzTemplates[(bulletIndex + expIndex) % xyzTemplates.length];
-    updateExperienceBullet(expIndex, bulletIndex, picked);
+    updateExperienceBullet(expIndex, bulletIndex, xyzTemplates[(bulletIndex + expIndex) % xyzTemplates.length]);
   };
 
   // Target Keywords for ATS Matching
@@ -189,9 +247,6 @@ export function AtsResumeFormatterModal({
     const list: string[] = [];
     if (targetJobPosting?.skills) list.push(...targetJobPosting.skills);
     if (profile?.skills) list.push(...profile.skills);
-    if (list.length === 0) {
-      list.push('Kubernetes', 'Docker', 'AWS', 'Terraform', 'CI/CD', 'Go', 'Python', 'Monitoring', 'Linux');
-    }
     return Array.from(new Set(list));
   }, [targetJobPosting, profile]);
 
@@ -705,73 +760,159 @@ export function AtsResumeFormatterModal({
                 </div>
 
                 <div style={{ marginTop: '20px', borderTop: '1px solid #dedfd8', paddingTop: '16px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
                     <h4 style={{ margin: 0 }}>Pengalaman Kerja & Google/Harvard XYZ Bullet Optimizer</h4>
-                    <span style={{ fontSize: '11px', color: '#18181b', font: "10px 'DM Mono'" }}>
-                      Formula: Accomplished [X] as measured by [Y], by doing [Z]
-                    </span>
+                    <button
+                      type="button"
+                      className="secondary compact-btn"
+                      onClick={addExperienceEntry}
+                    >
+                      + Tambah Pengalaman
+                    </button>
                   </div>
 
-                  {experiences.map((exp, expIdx) => (
-                    <div key={exp.id} style={{ background: '#fcfcf9', border: '1px solid #dedfd8', borderRadius: '4px', padding: '12px', marginBottom: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                        <b style={{ fontSize: '13px', color: '#202320' }}>{exp.role} @ {exp.company}</b>
-                        <span style={{ fontSize: '11px', color: '#888d82' }}>{exp.period}</span>
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {exp.bullets.map((b, bIdx) => (
-                          <div key={bIdx} style={{ display: 'flex', gap: '6px', alignItems: 'flex-start' }}>
-                            <span style={{ color: '#18181b', fontWeight: 600, marginTop: '6px' }}>•</span>
-                            <textarea
-                              rows={2}
-                              value={b}
-                              onChange={(e) => updateExperienceBullet(expIdx, bIdx, e.target.value)}
-                              style={{ flex: 1, padding: '6px 8px', fontSize: '12px', border: '1px solid #dedfd8', borderRadius: '3px' }}
+                  {experiences.length === 0 ? (
+                    <p style={{ fontSize: '12px', color: '#71717a', margin: '8px 0 12px' }}>
+                      Belum ada pengalaman kerja. Klik "+ Tambah Pengalaman" untuk mengisi riwayat karier asli Anda.
+                    </p>
+                  ) : (
+                    experiences.map((exp, expIdx) => (
+                      <div key={exp.id} style={{ background: '#fcfcf9', border: '1px solid #dedfd8', borderRadius: '4px', padding: '12px', marginBottom: '12px' }}>
+                        <div className="form-grid-2" style={{ marginBottom: '8px' }}>
+                          <label>
+                            Perusahaan
+                            <input
+                              value={exp.company}
+                              placeholder="Nama perusahaan"
+                              onChange={(e) => updateExperienceField(expIdx, { company: e.target.value })}
                             />
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                              <button
-                                type="button"
-                                className="secondary compact-btn"
-                                onClick={() => applyXyzTemplate(expIdx, bIdx)}
-                                style={{ fontSize: '10px', padding: '3px 6px', whiteSpace: 'nowrap' }}
-                                title="Optimalkan dengan formula XYZ Google"
-                              >
-                                <Sparkles size={11} style={{ color: '#18181b' }} /> XYZ Polish
-                              </button>
-                              {exp.bullets.length > 1 && (
+                          </label>
+                          <label>
+                            Posisi / Role
+                            <input
+                              value={exp.role}
+                              placeholder="Jabatan Anda"
+                              onChange={(e) => updateExperienceField(expIdx, { role: e.target.value })}
+                            />
+                          </label>
+                          <label>
+                            Periode
+                            <input
+                              value={exp.period}
+                              placeholder="Contoh: Jan 2023 - Sekarang"
+                              onChange={(e) => updateExperienceField(expIdx, { period: e.target.value })}
+                            />
+                          </label>
+                          <label>
+                            Lokasi
+                            <input
+                              value={exp.location}
+                              placeholder="Kota / Remote"
+                              onChange={(e) => updateExperienceField(expIdx, { location: e.target.value })}
+                            />
+                          </label>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {exp.bullets.map((b, bIdx) => (
+                            <div key={bIdx} style={{ display: 'flex', gap: '6px', alignItems: 'flex-start' }}>
+                              <span style={{ color: '#18181b', fontWeight: 600, marginTop: '6px' }}>•</span>
+                              <textarea
+                                rows={2}
+                                value={b}
+                                placeholder="Tuliskan pencapaian terukur Anda..."
+                                onChange={(e) => updateExperienceBullet(expIdx, bIdx, e.target.value)}
+                                style={{ flex: 1, padding: '6px 8px', fontSize: '12px', border: '1px solid #dedfd8', borderRadius: '3px' }}
+                              />
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                 <button
                                   type="button"
                                   className="secondary compact-btn"
-                                  onClick={() => deleteExperienceBullet(expIdx, bIdx)}
-                                  style={{ fontSize: '10px', padding: '3px 6px', color: '#b43d3d' }}
-                                  title="Hapus bullet"
+                                  onClick={() => applyXyzTemplate(expIdx, bIdx)}
+                                  style={{ fontSize: '10px', padding: '3px 6px', whiteSpace: 'nowrap' }}
+                                  title="Terapkan kerangka XYZ Google"
                                 >
-                                  ×
+                                  <Sparkles size={11} style={{ color: '#18181b' }} /> XYZ Template
                                 </button>
-                              )}
+                                {exp.bullets.length > 1 && (
+                                  <button
+                                    type="button"
+                                    className="secondary compact-btn"
+                                    onClick={() => deleteExperienceBullet(expIdx, bIdx)}
+                                    style={{ fontSize: '10px', padding: '3px 6px', color: '#b43d3d' }}
+                                    title="Hapus bullet"
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={() => addExperienceBullet(expIdx)}
-                        style={{
-                          marginTop: '8px',
-                          fontSize: '11px',
-                          background: 'none',
-                          border: 'none',
-                          color: '#18181b',
-                          cursor: 'pointer',
-                          fontWeight: 600,
-                        }}
-                      >
-                        + Tambah Bullet Point Baru
+                        <button
+                          type="button"
+                          onClick={() => addExperienceBullet(expIdx)}
+                          style={{
+                            marginTop: '8px',
+                            fontSize: '11px',
+                            background: 'none',
+                            border: 'none',
+                            color: '#18181b',
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                          }}
+                        >
+                          + Tambah Bullet Point Baru
+                        </button>
+                      </div>
+                    ))
+                  )}
+
+                  <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid #dedfd8' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <h4 style={{ margin: 0 }}>Pendidikan</h4>
+                      <button type="button" className="secondary compact-btn" onClick={addEducationEntry}>
+                        + Tambah Pendidikan
                       </button>
                     </div>
-                  ))}
+                    {education.map((edu, eduIdx) => (
+                      <div key={edu.id} className="form-grid-2" style={{ marginBottom: '10px' }}>
+                        <label>
+                          Institusi / Universitas
+                          <input
+                            value={edu.institution}
+                            placeholder="Nama universitas"
+                            onChange={(e) => updateEducationField(eduIdx, { institution: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Gelar / Jurusan
+                          <input
+                            value={edu.degree}
+                            placeholder="Contoh: S1 Sistem Informasi"
+                            onChange={(e) => updateEducationField(eduIdx, { degree: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Periode
+                          <input
+                            value={edu.period}
+                            placeholder="Contoh: 2018 - 2022"
+                            onChange={(e) => updateEducationField(eduIdx, { period: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Lokasi
+                          <input
+                            value={edu.location}
+                            placeholder="Kota / Negara"
+                            onChange={(e) => updateEducationField(eduIdx, { location: e.target.value })}
+                          />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
                 <div style={{ marginTop: '16px' }}>
@@ -856,17 +997,16 @@ export function AtsResumeFormatterModal({
             >
               {/* SECTION: Header */}
               <div className="resume-header">
-                <h1 className="resume-name">{fullName.toUpperCase()}</h1>
+                <h1 className="resume-name">{(fullName || 'NAMA LENGKAP').toUpperCase()}</h1>
                 <div className="resume-contact-line">
-                  <span>{location}</span>
-                  <span className="sep">·</span>
-                  <span>{phone}</span>
-                  <span className="sep">·</span>
-                  <span>{email}</span>
-                  <span className="sep">·</span>
-                  <span>{linkedin}</span>
-                  <span className="sep">·</span>
-                  <span>{github}</span>
+                  {[location, phone, email, linkedin, github]
+                    .filter(Boolean)
+                    .map((item, idx) => (
+                      <span key={idx}>
+                        {idx > 0 && <span className="sep"> · </span>}
+                        {item}
+                      </span>
+                    ))}
                 </div>
               </div>
 
@@ -879,73 +1019,89 @@ export function AtsResumeFormatterModal({
               )}
 
               {/* SECTION: Technical Skills */}
-              <section className="resume-section">
-                <h2 className="resume-heading">TECHNICAL SKILLS</h2>
-                <div className="resume-skills-block">
-                  <p className="skills-line">
-                    <strong>Languages:</strong> {skillsLanguages}
-                  </p>
-                  <p className="skills-line">
-                    <strong>Frameworks & Libraries:</strong> {skillsFrameworks}
-                  </p>
-                  <p className="skills-line">
-                    <strong>Cloud & Infrastructure:</strong> {skillsCloud}
-                  </p>
-                  <p className="skills-line">
-                    <strong>Databases & Messaging:</strong> {skillsDatabases}
-                  </p>
-                  <p className="skills-line">
-                    <strong>Methodologies & Core Competencies:</strong> {skillsMethodologies}
-                  </p>
-                </div>
-              </section>
+              {(skillsLanguages || skillsFrameworks || skillsCloud || skillsDatabases || skillsMethodologies) && (
+                <section className="resume-section">
+                  <h2 className="resume-heading">TECHNICAL SKILLS</h2>
+                  <div className="resume-skills-block">
+                    {skillsLanguages && (
+                      <p className="skills-line">
+                        <strong>Languages:</strong> {skillsLanguages}
+                      </p>
+                    )}
+                    {skillsFrameworks && (
+                      <p className="skills-line">
+                        <strong>Frameworks & Libraries:</strong> {skillsFrameworks}
+                      </p>
+                    )}
+                    {skillsCloud && (
+                      <p className="skills-line">
+                        <strong>Cloud & Infrastructure:</strong> {skillsCloud}
+                      </p>
+                    )}
+                    {skillsDatabases && (
+                      <p className="skills-line">
+                        <strong>Databases & Messaging:</strong> {skillsDatabases}
+                      </p>
+                    )}
+                    {skillsMethodologies && (
+                      <p className="skills-line">
+                        <strong>Methodologies & Core Competencies:</strong> {skillsMethodologies}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
 
               {/* SECTION: Work Experience */}
-              <section className="resume-section">
-                <h2 className="resume-heading">PROFESSIONAL EXPERIENCE</h2>
-                {experiences.map((exp) => (
-                  <div className="resume-experience-item" key={exp.id}>
-                    <div className="experience-head-row">
-                      <div className="experience-title-company">
-                        <strong className="company-name">{exp.company}</strong>
-                        <span className="role-sep">, </span>
-                        <span className="job-role">{exp.role}</span>
+              {experiences.length > 0 && (
+                <section className="resume-section">
+                  <h2 className="resume-heading">PROFESSIONAL EXPERIENCE</h2>
+                  {experiences.map((exp) => (
+                    <div className="resume-experience-item" key={exp.id}>
+                      <div className="experience-head-row">
+                        <div className="experience-title-company">
+                          <strong className="company-name">{exp.company || 'Nama Perusahaan'}</strong>
+                          {exp.role && <span className="role-sep">, </span>}
+                          <span className="job-role">{exp.role}</span>
+                        </div>
+                        <div className="experience-meta-row">
+                          {exp.location && <span className="exp-location">{exp.location}</span>}
+                          {exp.location && exp.period && <span className="sep">·</span>}
+                          {exp.period && <span className="exp-period">{exp.period}</span>}
+                        </div>
                       </div>
-                      <div className="experience-meta-row">
-                        <span className="exp-location">{exp.location}</span>
-                        <span className="sep">·</span>
-                        <span className="exp-period">{exp.period}</span>
-                      </div>
+                      <ul className="resume-bullets">
+                        {exp.bullets.filter(Boolean).map((bullet, bIdx) => (
+                          <li key={bIdx}>{bullet}</li>
+                        ))}
+                      </ul>
                     </div>
-                    <ul className="resume-bullets">
-                      {exp.bullets.map((bullet, bIdx) => (
-                        <li key={bIdx}>{bullet}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </section>
+                  ))}
+                </section>
+              )}
 
               {/* SECTION: Education */}
-              <section className="resume-section">
-                <h2 className="resume-heading">EDUCATION</h2>
-                {education.map((edu) => (
-                  <div className="resume-education-item" key={edu.id}>
-                    <div className="education-head-row">
-                      <div className="education-title">
-                        <strong className="institution-name">{edu.institution}</strong>
-                        <span className="degree-name">, {edu.degree}</span>
+              {education.length > 0 && (
+                <section className="resume-section">
+                  <h2 className="resume-heading">EDUCATION</h2>
+                  {education.map((edu) => (
+                    <div className="resume-education-item" key={edu.id}>
+                      <div className="education-head-row">
+                        <div className="education-title">
+                          <strong className="institution-name">{edu.institution}</strong>
+                          {edu.degree && <span className="degree-name">, {edu.degree}</span>}
+                        </div>
+                        <div className="education-meta">
+                          {edu.location && <span>{edu.location}</span>}
+                          {edu.location && edu.period && <span className="sep">·</span>}
+                          {edu.period && <span>{edu.period}</span>}
+                        </div>
                       </div>
-                      <div className="education-meta">
-                        <span>{edu.location}</span>
-                        <span className="sep">·</span>
-                        <span>{edu.period}</span>
-                      </div>
+                      {edu.honors && <p className="edu-honors">{edu.honors}</p>}
                     </div>
-                    {edu.honors && <p className="edu-honors">{edu.honors}</p>}
-                  </div>
-                ))}
-              </section>
+                  ))}
+                </section>
+              )}
 
               {/* SECTION: Certifications */}
               {certifications.length > 0 && (

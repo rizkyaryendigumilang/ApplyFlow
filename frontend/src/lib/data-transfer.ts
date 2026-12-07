@@ -7,7 +7,7 @@ import type {
   JobLead,
   ApplicationEvent,
 } from './pb-types';
-import { sanitizeUrl } from './utils.ts';
+import { parsePaySummary, sanitizeUrl } from './utils.ts';
 import { escapeICSText, formatICSDate } from './ics-calendar.ts';
 
 export interface BackupDataPayload {
@@ -179,27 +179,12 @@ export function parseCSVToApplications(csvText: string): Partial<Application>[] 
     }
 
     // Parse compensation / pay
-    const payRaw = (payIdx >= 0 ? cols[payIdx] : '')?.trim();
-    let salaryPeriod: Application['salaryPeriod'] = 'monthly';
-    let salaryMin = 0;
-    let salaryMax = 0;
-
-    if (payRaw) {
-      if (payRaw.toLowerCase().includes('/hr') || payRaw.toLowerCase().includes('hr') || payRaw.toLowerCase().includes('hour')) {
-        salaryPeriod = 'hourly';
-      } else if (payRaw.toLowerCase().includes('/yr') || payRaw.toLowerCase().includes('annual') || payRaw.toLowerCase().includes('thn')) {
-        salaryPeriod = 'annual';
-      }
-
-      // Extract numbers
-      const digitsMatch = payRaw.replace(/[,.]/g, '').match(/\d+/g);
-      if (digitsMatch && digitsMatch.length > 0) {
-        salaryMin = parseInt(digitsMatch[0], 10) || 0;
-        if (digitsMatch.length > 1) {
-          salaryMax = parseInt(digitsMatch[1], 10) || 0;
-        }
-      }
-    }
+    const {
+      pay: normalizedPay,
+      salaryPeriod,
+      salaryMin,
+      salaryMax,
+    } = parsePaySummary(payIdx >= 0 ? cols[payIdx] : '');
 
     // Parse sent deliverables or date
     const sentRaw = (sentIdx >= 0 ? cols[sentIdx] : '')?.trim();
@@ -214,16 +199,18 @@ export function parseCSVToApplications(csvText: string): Partial<Application>[] 
       }
     }
 
+    const cleanedCsvLink = linkIdx >= 0 ? sanitizeUrl(cols[linkIdx]?.trim()) : '';
+
     parsed.push({
       company: company || 'Unknown Company',
       position: position || 'Engineer',
-      link: linkIdx >= 0 ? sanitizeUrl(cols[linkIdx]?.trim()) : undefined,
+      link: cleanedCsvLink && cleanedCsvLink !== '#' ? cleanedCsvLink : undefined,
       contactName: contactNameIdx >= 0 ? cols[contactNameIdx]?.trim() : undefined,
       contact: contactIdx >= 0 ? cols[contactIdx]?.trim() : undefined,
       location: (locationIdx >= 0 && cols[locationIdx]?.trim()) || 'USA',
       type: typeVal,
       mode: modeVal,
-      pay: payRaw || undefined,
+      pay: normalizedPay,
       sent: sentMaterials,
       salaryMin,
       salaryMax,

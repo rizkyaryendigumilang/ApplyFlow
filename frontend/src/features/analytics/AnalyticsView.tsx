@@ -167,10 +167,10 @@ export function AnalyticsView({ applications, cvs }: AnalyticsViewProps) {
 
         <div className="flex flex-col gap-3">
           {[
-            { label: 'Wishlist', count: stageCounts.Wishlist, color: 'bg-zinc-400' },
-            { label: 'Applied', count: stageCounts.Applied, color: 'bg-blue-500' },
-            { label: 'Viewed', count: stageCounts.Viewed, color: 'bg-teal-500' },
-            { label: 'Screening', count: stageCounts.Screening, color: 'bg-purple-500' },
+            { label: 'Wishlist', count: stageCounts.Wishlist, color: 'bg-zinc-300 dark:bg-zinc-600' },
+            { label: 'Applied', count: stageCounts.Applied, color: 'bg-zinc-600 dark:bg-zinc-400' },
+            { label: 'Viewed', count: stageCounts.Viewed, color: 'bg-sky-500' },
+            { label: 'Screening', count: stageCounts.Screening, color: 'bg-teal-500' },
             { label: 'Interview', count: stageCounts.Interview, color: 'bg-amber-500' },
             { label: 'Offer', count: stageCounts.Offer, color: 'bg-emerald-500' },
           ].map((stage) => {

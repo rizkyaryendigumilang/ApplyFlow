@@ -162,7 +162,8 @@ Salam hormat,`;
 }
 
 export function createMailtoLink(to: string, subject: string, body: string): string {
+  const safeTo = to.trim().replace(/[\r\n?&]/g, '');
   const encSubject = encodeURIComponent(subject);
   const encBody = encodeURIComponent(body);
-  return `mailto:${to}?subject=${encSubject}&body=${encBody}`;
+  return `mailto:${safeTo}?subject=${encSubject}&body=${encBody}`;
 }

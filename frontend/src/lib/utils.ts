@@ -27,8 +27,12 @@ export const salary = (a: Application): string => {
   return 'Dirahasiakan';
 };
 
-export const daysSince = (date: string) =>
-  Math.max(0, Math.floor((Date.now() - new Date(date).getTime()) / 86400000));
+export const daysSince = (date: string): number => {
+  if (!date) return 0;
+  const time = new Date(date).getTime();
+  if (Number.isNaN(time)) return 0;
+  return Math.max(0, Math.floor((Date.now() - time) / 86400000));
+};
 
 /**
  * @deprecated Use `calculateTHP` from `./thp-calculator` for compliant PPh 21 TER 2024 & BPJS statutory calculations.
@@ -80,4 +84,42 @@ export function sanitizeUrl(url?: string): string {
     return `https://${trimmed}`;
   }
   return '#';
+}
+
+export function parsePaySummary(rawPay?: string): {
+  pay?: string;
+  salaryPeriod: Application['salaryPeriod'];
+  salaryMin: number;
+  salaryMax: number;
+} {
+  const trimmedPay = rawPay?.trim() || '';
+  let salaryPeriod: Application['salaryPeriod'] = 'monthly';
+  let salaryMin = 0;
+  let salaryMax = 0;
+
+  if (trimmedPay) {
+    if (/(?:^|\W)(?:hr|hrs|hour|hours|jam)(?:\W|$)/i.test(trimmedPay)) {
+      salaryPeriod = 'hourly';
+    } else if (/\/yr\b|\b(?:annual|annually|year|yr|thn|tahun)\b/i.test(trimmedPay)) {
+      salaryPeriod = 'annual';
+    }
+
+    const digitsMatch = trimmedPay.replace(/[,.]/g, '').match(/\d+/g);
+    if (digitsMatch && digitsMatch.length > 0) {
+      salaryMin = parseInt(digitsMatch[0], 10) || 0;
+      if (digitsMatch.length > 1) {
+        salaryMax = parseInt(digitsMatch[1], 10) || 0;
+      }
+      if (salaryMin > 0 && salaryMax > 0 && salaryMax < salaryMin) {
+        [salaryMin, salaryMax] = [salaryMax, salaryMin];
+      }
+    }
+  }
+
+  return {
+    pay: trimmedPay || undefined,
+    salaryPeriod,
+    salaryMin,
+    salaryMax,
+  };
 }

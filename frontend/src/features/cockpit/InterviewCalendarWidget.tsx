@@ -50,6 +50,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
   const [prepNotes, setPrepNotes] = useState('');
   const [autoExportICS, setAutoExportICS] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
 
   // Sort interviews ascending by date
   const sortedInterviews = useMemo(() => {
@@ -93,6 +94,20 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
   const handleCreateInterview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onAddInterview) return;
+    setFormError('');
+
+    const rawLink = meetingLink.trim();
+    const cleanLink = rawLink ? sanitizeUrl(rawLink) : '';
+    if (rawLink && cleanLink === '#') {
+      setFormError('Link meeting harus diawali http:// atau https://.');
+      return;
+    }
+    const normalizedMeetingLink = cleanLink === '#' ? '' : cleanLink;
+
+    if (applications.length > 0 && !selectedAppId) {
+      setFormError('Pilih lamaran terkait terlebih dahulu agar jadwal tersinkronisasi.');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -101,15 +116,15 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
       const posName = targetApp?.position || customPosition || 'Posisi';
 
       const newInterviewData: Omit<Interview, 'id'> = {
-        application: selectedAppId || 'custom',
+        application: selectedAppId,
         round: roundType || 'Technical Interview',
         interviewType: roundType,
         scheduledAt: new Date(scheduledAt).toISOString(),
         status: 'Scheduled',
         questions: [],
-        meetingLink: meetingLink.trim(),
+        meetingLink: normalizedMeetingLink,
         prepNotes: prepNotes.trim(),
-        locationType: meetingLink.trim() ? 'Online' : 'On-site',
+        locationType: normalizedMeetingLink ? 'Online' : 'On-site',
       };
 
       await onAddInterview(newInterviewData);
@@ -118,9 +133,9 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
         const title = `Interview: ${compName} - ${posName} (${roundType})`;
         const icsContent = generateICS({
           title,
-          description: `Wawancara dengan ${compName} posisi ${posName}.\nTahap: ${roundType}\nLink: ${meetingLink}\nCatatan: ${prepNotes}`,
-          meetingUrl: meetingLink.trim(),
-          location: meetingLink.trim() || 'Online Meeting',
+          description: `Wawancara dengan ${compName} posisi ${posName}.\nTahap: ${roundType}\nLink: ${normalizedMeetingLink}\nCatatan: ${prepNotes}`,
+          meetingUrl: normalizedMeetingLink,
+          location: normalizedMeetingLink || 'Online Meeting',
           startDate: scheduledAt,
           durationMinutes: 60,
           alarmMinutesBefore: [30, 10],
@@ -131,8 +146,10 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
       setShowModal(false);
       setMeetingLink('');
       setPrepNotes('');
+      setFormError('');
     } catch (err) {
       console.error('Failed to create interview schedule:', err);
+      setFormError('Gagal menyimpan jadwal wawancara.');
     } finally {
       setIsSubmitting(false);
     }
@@ -248,9 +265,9 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                       </button>
 
                       <a
-                        href={googleCalUrl}
+                        href={sanitizeUrl(googleCalUrl)}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noreferrer noopener"
                         className="text-[10px] font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200 hover:underline"
                       >
                         + Google Cal
@@ -298,9 +315,14 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                 <select
                   value={selectedAppId}
                   onChange={(e) => setSelectedAppId(e.target.value)}
+                  required={applications.length > 0}
                   className="w-full px-3 py-1.5 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400"
                 >
-                  <option value="">(Custom / Tambah Perusahaan Manual)</option>
+                  {applications.length === 0 ? (
+                    <option value="">(Mode Lokal - belum ada lamaran di Pipeline)</option>
+                  ) : (
+                    <option value="">-- Pilih lamaran dari Pipeline --</option>
+                  )}
                   {applications.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.company} - {a.position} ({a.status})
@@ -350,10 +372,11 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                     className="w-full px-3 py-1.5 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400"
                   >
                     <option value="HR Screening">HR Screening</option>
-                    <option value="User Interview">User Interview</option>
                     <option value="Technical Interview">Technical Interview</option>
-                    <option value="Take-Home Test Review">Take-Home Test Review</option>
-                    <option value="Final / C-Level">Final / C-Level</option>
+                    <option value="System Design">System Design</option>
+                    <option value="User / Hiring Manager">User / Hiring Manager</option>
+                    <option value="Cultural Fit">Cultural Fit</option>
+                    <option value="Final / Offering">Final / Offering</option>
                   </select>
                 </div>
 
@@ -396,6 +419,12 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                   className="w-full px-3 py-1.5 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-zinc-400 resize-none"
                 />
               </div>
+
+              {formError && (
+                <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                  {formError}
+                </p>
+              )}
 
               <div className="flex items-center justify-between pt-3 border-t border-zinc-100 dark:border-zinc-800">
                 <button

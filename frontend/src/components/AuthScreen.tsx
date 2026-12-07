@@ -14,8 +14,15 @@ import {
   RefreshCw,
   Smartphone,
   Key,
+  Sun,
+  Moon,
+  Briefcase,
+  Target,
+  Scale,
 } from 'lucide-react';
 import { pb, setSessionPersistence } from '../lib/pocketbase';
+import { useI18n } from '../lib/i18n';
+import { useTheme } from '../lib/theme';
 
 type TelegramUser = {
   id: number;
@@ -32,6 +39,9 @@ export type AuthMode = 'login' | 'register' | 'forgot' | 'reset' | 'verify' | '2
 const telegramBot = import.meta.env.VITE_TELEGRAM_BOT_USERNAME;
 
 export function AuthScreen({ onPreview }: { onPreview: () => void }) {
+  const { locale, setLocale } = useI18n();
+  const { isDark, toggleTheme } = useTheme();
+  const isId = locale === 'id';
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -97,16 +107,16 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
     // 3. Email verification
     if (mode === 'verify') {
       if (!verificationCode.trim()) {
-        setError('Masukkan 6 digit kode verifikasi email.');
+        setError('Tempelkan token verifikasi email dari kotak masuk Anda.');
         return;
       }
       setBusy(true);
       try {
         await pb.collection('users').confirmVerification(verificationCode.trim());
-        setNotice('Email berhasil diverifikasi. Akun Anda telah aktif.');
+        setNotice('Email berhasil diverifikasi. Akun Anda telah aktif, silakan masuk.');
         setMode('login');
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Kode verifikasi tidak valid.');
+        setError(cause instanceof Error ? cause.message : 'Token verifikasi tidak valid atau kedaluwarsa.');
       } finally {
         setBusy(false);
       }
@@ -155,8 +165,23 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           passwordConfirm,
           displayName: name.trim(),
         });
-        await pb.collection('users').authWithPassword(email.trim(), password);
-        setSessionPersistence(remember);
+        await pb.collection('users').requestVerification(email.trim()).catch(() => {});
+        try {
+          await pb.collection('users').authWithPassword(email.trim(), password);
+          setSessionPersistence(remember);
+        } catch (authCause) {
+          const authMsg = authCause instanceof Error ? authCause.message : String(authCause);
+          if (/verification/i.test(authMsg)) {
+            setMode('verify');
+            setNotice(
+              isId
+                ? `Akun dibuat! Tautan dan token verifikasi telah dikirim ke ${email.trim()}.`
+                : `Account created! A verification email has been sent to ${email.trim()}.`
+            );
+          } else {
+            throw authCause;
+          }
+        }
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : 'Gagal membuat akun.');
       } finally {
@@ -176,7 +201,17 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
         await pb.collection('users').authWithPassword(email.trim(), password);
         setSessionPersistence(remember);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Email atau kata sandi tidak sesuai.');
+        const msg = cause instanceof Error ? cause.message : 'Email atau kata sandi tidak sesuai.';
+        if (/verification/i.test(msg)) {
+          setMode('verify');
+          setError(
+            isId
+              ? 'Email akun Anda belum diverifikasi. Periksa kotak masuk atau kirim ulang email verifikasi.'
+              : 'Your email address is not verified yet. Check your inbox or resend verification.'
+          );
+        } else {
+          setError(msg);
+        }
       } finally {
         setBusy(false);
       }
@@ -199,81 +234,113 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
   const title =
     mode === 'forgot' ? (
       <>
-        Recover your
+        {isId ? 'Pulihkan akses' : 'Recover your'}
         <br />
-        <em>next move.</em>
+        <em>{isId ? 'ruang kerja Anda.' : 'next move.'}</em>
       </>
     ) : mode === 'reset' ? (
       <>
-        Set a fresh
+        {isId ? 'Atur ulang' : 'Set a fresh'}
         <br />
-        <em>master key.</em>
+        <em>{isId ? 'kata sandi baru.' : 'master key.'}</em>
       </>
     ) : mode === 'verify' ? (
       <>
-        Confirm your
+        {isId ? 'Konfirmasi' : 'Confirm your'}
         <br />
-        <em>inbox address.</em>
+        <em>{isId ? 'alamat email.' : 'inbox address.'}</em>
       </>
     ) : mode === '2fa' ? (
       <>
-        Verify your
+        {isId ? 'Verifikasi kode' : 'Verify your'}
         <br />
-        <em>authenticator.</em>
+        <em>{isId ? 'autentikator.' : 'authenticator.'}</em>
       </>
     ) : mode === 'register' ? (
       <>
-        Make it
+        {isId ? 'Bangun alur' : 'Own every stage of'}
         <br />
-        <em>yours.</em>
+        <em>{isId ? 'karier terstruktur.' : 'your career funnel.'}</em>
       </>
     ) : (
       <>
-        Your next move,
+        {isId ? 'Kelola setiap' : 'Your next move,'}
         <br />
-        <em>kept yours.</em>
+        <em>{isId ? 'peluang karier.' : 'kept private.'}</em>
       </>
     );
 
   const lede =
     mode === 'forgot'
-      ? 'We will send a secure reset link to your account email.'
+      ? isId
+        ? 'Kami akan mengirimkan tautan pemulihan kata sandi ke alamat email akun Anda.'
+        : 'We will send a secure reset link to your account email.'
       : mode === 'reset'
-      ? 'Enter your reset token and establish a strong password with at least 10 characters.'
+      ? isId
+        ? 'Masukkan kode token reset dan tentukan kata sandi baru minimal 10 karakter.'
+        : 'Enter your reset token and set a strong password with at least 10 characters.'
       : mode === 'verify'
-      ? 'Check your inbox for the 6-digit confirmation code to activate your private career workspace.'
+      ? isId
+        ? 'Periksa kotak masuk Anda lalu tempelkan token verifikasi untuk mengaktifkan akun.'
+        : 'Check your inbox and paste the verification token to activate your workspace.'
       : mode === '2fa'
-      ? 'Enter the 6-digit code from your authenticator app or use an emergency backup code.'
+      ? isId
+        ? 'Masukkan kode 6 digit dari aplikasi autentikator atau gunakan kode cadangan.'
+        : 'Enter the 6-digit code from your authenticator app or use an emergency backup code.'
       : mode === 'register'
-      ? 'Start tracking your career trajectory with strict multi-tenant isolation and zero-token leakage.'
-      : 'Keep applications, contacts, interviews, and CV experiments isolated to your own account.';
+      ? isId
+        ? 'Catat lamaran, evaluasi kecocokan CV, jadwal wawancara, dan bandingkan penawaran gaji dalam satu tempat.'
+        : 'Track applications, evaluate role fit, schedule interviews, and compare compensation in one workspace.'
+      : isId
+      ? 'Satu ruang kerja terenkripsi untuk melacak lamaran, wawancara, dan simulasi Take Home Pay.'
+      : 'One isolated workspace to keep every application, contact, interview, and CV experiment organized.';
 
   return (
     <main className="auth-page">
       <section className="auth-panel">
-        <div className="brand auth-brand">
-          <div className="brand-mark">J</div>
-          <div>
-            <strong>Junction</strong>
-            <span>Career CRM</span>
+        <div className="flex items-center justify-between gap-3 auth-brand">
+          <div className="brand" style={{ minWidth: 0 }}>
+            <div className="brand-mark">AF</div>
+            <div>
+              <strong>ApplyFlow</strong>
+              <span>Career CRM &amp; Funnel</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="arc-pill-group text-[10px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setLocale('id')}
+                className={`arc-pill-button px-2 py-0.5 ${locale === 'id' ? 'active' : ''}`}
+              >
+                ID
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                className={`arc-pill-button px-2 py-0.5 ${locale === 'en' ? 'active' : ''}`}
+              >
+                EN
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              aria-label="Toggle theme"
+              title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+            >
+              {isDark ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} />}
+            </button>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '6px', marginBottom: '14px', flexWrap: 'wrap' }}>
+        <div className="flex items-center gap-2 mb-3 flex-wrap">
           <span className="eyebrow" style={{ margin: 0 }}>
-            PRIVATE CAREER WORKSPACE
+            {isId ? 'RUANG KERJA KARIER PRIVAT' : 'PRIVATE CAREER WORKSPACE'}
           </span>
-          <span
-            style={{
-              fontSize: '10px',
-              fontFamily: 'monospace',
-              padding: '2px 8px',
-              borderRadius: '999px',
-              background: '#eef1e6',
-              color: '#556c32',
-              fontWeight: 600,
-            }}
-          >
+          <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-semibold">
             {mode.toUpperCase()}
           </span>
         </div>
@@ -321,7 +388,7 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
 
         {['login', 'register'].includes(mode) && (
           <div className="auth-divider">
-            <span>or continue with email</span>
+            <span>{isId ? 'atau lanjutkan dengan email' : 'or continue with email'}</span>
           </div>
         )}
 
@@ -329,11 +396,11 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           {/* Mode Register: Name */}
           {mode === 'register' && (
             <label>
-              <UserRound size={15} /> Name
+              <UserRound size={15} /> {isId ? 'Nama Lengkap' : 'Name'}
               <input
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="Rizky Alamsyah"
+                placeholder="Nama lengkap Anda"
                 autoComplete="name"
               />
             </label>
@@ -346,7 +413,7 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
               <input
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com"
+                placeholder="nama@domain.com"
                 type="email"
                 autoComplete="email"
               />
@@ -356,33 +423,75 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           {/* Mode Reset Password: Token & New Password */}
           {mode === 'reset' && (
             <label>
-              <Key size={15} /> Reset Token
+              <Key size={15} /> {isId ? 'Token Pemulihan' : 'Reset Token'}
               <input
                 value={resetToken}
                 onChange={(event) => setResetToken(event.target.value)}
-                placeholder="Paste token from email"
+                placeholder={isId ? 'Tempel token dari email' : 'Paste token from email'}
               />
             </label>
           )}
 
-          {/* Mode Verify: Code */}
+          {/* Mode Verify: Email & Token */}
           {mode === 'verify' && (
-            <label>
-              <CheckCircle2 size={15} /> Verification Code
-              <input
-                value={verificationCode}
-                onChange={(event) => setVerificationCode(event.target.value)}
-                placeholder="6-digit code (e.g. 748291)"
-                maxLength={6}
-                style={{ letterSpacing: '4px', textAlign: 'center', fontWeight: 'bold' }}
-              />
-            </label>
+            <>
+              <label>
+                <Mail size={15} /> Email
+                <input
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="nama@domain.com"
+                  type="email"
+                  autoComplete="email"
+                />
+              </label>
+              <label>
+                <CheckCircle2 size={15} /> {isId ? 'Token Verifikasi Email' : 'Email Verification Token'}
+                <input
+                  value={verificationCode}
+                  onChange={(event) => setVerificationCode(event.target.value)}
+                  placeholder={isId ? 'Tempel token dari tautan email' : 'Paste token from email link'}
+                />
+              </label>
+              <div className="form-options">
+                <button
+                  type="button"
+                  className="inline-link"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!email.trim()) {
+                      setError(isId ? 'Masukkan email terlebih dahulu.' : 'Enter your email first.');
+                      return;
+                    }
+                    setError('');
+                    setNotice('');
+                    setBusy(true);
+                    try {
+                      await pb.collection('users').requestVerification(email.trim());
+                      setNotice(
+                        isId
+                          ? `Tautan verifikasi baru telah dikirim ke ${email.trim()}.`
+                          : `A fresh verification email was sent to ${email.trim()}.`
+                      );
+                    } catch (cause) {
+                      setError(
+                        cause instanceof Error ? cause.message : 'Gagal mengirim ulang verifikasi.'
+                      );
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {isId ? 'Kirim Ulang Email Verifikasi' : 'Resend Verification Email'}
+                </button>
+              </div>
+            </>
           )}
 
           {/* Mode 2FA: TOTP Code */}
           {mode === '2fa' && (
             <label>
-              <Smartphone size={15} /> {useBackupCode ? 'Backup Recovery Code' : '6-Digit TOTP Code'}
+              <Smartphone size={15} /> {useBackupCode ? (isId ? 'Kode Cadangan' : 'Backup Recovery Code') : (isId ? 'Kode 6-Digit TOTP' : '6-Digit TOTP Code')}
               <input
                 value={twoFactorCode}
                 onChange={(event) => setTwoFactorCode(event.target.value)}
@@ -396,12 +505,12 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           {/* Password fields for Login, Register, Reset */}
           {['login', 'register', 'reset'].includes(mode) && (
             <label>
-              <LockKeyhole size={15} /> {mode === 'reset' ? 'New Password' : 'Password'}
+              <LockKeyhole size={15} /> {mode === 'reset' ? (isId ? 'Kata Sandi Baru' : 'New Password') : (isId ? 'Kata Sandi' : 'Password')}
               <div className="password-field">
                 <input
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder="At least 10 characters"
+                  placeholder={isId ? 'Minimal 10 karakter' : 'At least 10 characters'}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={mode === 'register' || mode === 'reset' ? 'new-password' : 'current-password'}
                 />
@@ -419,12 +528,12 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           {/* Password Confirm for Register and Reset */}
           {['register', 'reset'].includes(mode) && (
             <label>
-              <LockKeyhole size={15} /> Confirm Password
+              <LockKeyhole size={15} /> {isId ? 'Konfirmasi Kata Sandi' : 'Confirm Password'}
               <div className="password-field">
                 <input
                   value={passwordConfirm}
                   onChange={(event) => setPasswordConfirm(event.target.value)}
-                  placeholder="Re-enter password"
+                  placeholder={isId ? 'Ulangi kata sandi' : 'Re-enter password'}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                 />
@@ -441,9 +550,9 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                   checked={remember}
                   onChange={(event) => setRemember(event.target.checked)}
                 />{' '}
-                Remember me
+                {isId ? 'Ingat sesi' : 'Remember me'}
               </label>
-              <div style={{ display: 'flex', gap: '10px' }}>
+              <div className="flex gap-2.5">
                 <button
                   type="button"
                   className="inline-link"
@@ -453,7 +562,7 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                     setNotice('');
                   }}
                 >
-                  Use 2FA
+                  {isId ? 'Pakai 2FA' : 'Use 2FA'}
                 </button>
                 <button
                   type="button"
@@ -464,7 +573,7 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                     setNotice('');
                   }}
                 >
-                  Forgot password?
+                  {isId ? 'Lupa kata sandi?' : 'Forgot password?'}
                 </button>
               </div>
             </div>
@@ -478,7 +587,9 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                 className="inline-link"
                 onClick={() => setUseBackupCode((prev) => !prev)}
               >
-                {useBackupCode ? 'Use Authenticator App (TOTP)' : 'Use Emergency Backup Code'}
+                {useBackupCode
+                  ? (isId ? 'Gunakan Aplikasi Autentikator' : 'Use Authenticator App (TOTP)')
+                  : (isId ? 'Gunakan Kode Cadangan Darurat' : 'Use Emergency Backup Code')}
               </button>
             </div>
           )}
@@ -492,24 +603,24 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
 
           <button className="primary full" disabled={busy} type="submit">
             {busy
-              ? 'Processing…'
+              ? (isId ? 'Memproses...' : 'Processing...')
               : mode === 'forgot'
-              ? 'Send reset link'
+              ? (isId ? 'Kirim tautan pemulihan' : 'Send reset link')
               : mode === 'reset'
-              ? 'Save new password'
+              ? (isId ? 'Simpan kata sandi baru' : 'Save new password')
               : mode === 'verify'
-              ? 'Verify and continue'
+              ? (isId ? 'Verifikasi & lanjutkan' : 'Verify and continue')
               : mode === '2fa'
-              ? 'Verify security code'
+              ? (isId ? 'Verifikasi kode keamanan' : 'Verify security code')
               : mode === 'register'
-              ? 'Create private workspace'
-              : 'Sign in'}
+              ? (isId ? 'Buat ruang kerja privat' : 'Create private workspace')
+              : (isId ? 'Masuk ke Ruang Kerja' : 'Sign in')}
             {!busy && <ArrowRight size={16} />}
           </button>
         </form>
 
         {/* Navigation between auth modes */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '16px' }}>
+        <div className="flex flex-col gap-2 mt-4">
           {mode !== 'login' && (
             <button
               type="button"
@@ -520,7 +631,7 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                 setNotice('');
               }}
             >
-              <KeyRound size={14} /> Back to sign in
+              <KeyRound size={14} /> {isId ? 'Kembali ke halaman masuk' : 'Back to sign in'}
             </button>
           )}
 
@@ -534,21 +645,11 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                 setNotice('');
               }}
             >
-              New here? Create an account
+              {isId ? 'Belum punya akun? Buat ruang kerja gratis' : 'New here? Create an account'}
             </button>
           )}
 
-          {/* Quick links to test verify & reset modes */}
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'center',
-              gap: '12px',
-              fontSize: '11px',
-              color: '#83887c',
-              marginTop: '4px',
-            }}
-          >
+          <div className="flex items-center justify-center gap-3 text-[11px] text-zinc-400 mt-1">
             <button
               type="button"
               className="inline-link"
@@ -558,9 +659,9 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                 setNotice('');
               }}
             >
-              Verify Email
+              {isId ? 'Verifikasi Email' : 'Verify Email'}
             </button>
-            <span>•</span>
+            <span>·</span>
             <button
               type="button"
               className="inline-link"
@@ -570,14 +671,14 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                 setNotice('');
               }}
             >
-              Have Reset Token?
+              {isId ? 'Punya Token Reset?' : 'Have Reset Token?'}
             </button>
           </div>
         </div>
 
         <div className="auth-foot">
           <button className="preview-link" type="button" onClick={onPreview}>
-            Preview with local sample data
+            {isId ? 'Masuk Mode Lokal (Offline)' : 'Continue in Local Offline Mode'}
           </button>
           <span>
             <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a> · <a href="#/help">Help</a>
@@ -586,9 +687,74 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
       </section>
 
       <aside className="auth-aside">
-        <div className="auth-quote">“A calmer way to keep every promising conversation alive.”</div>
+        <div className="flex items-center justify-between text-xs font-mono text-zinc-400">
+          <span className="inline-flex items-center gap-2 text-emerald-400 font-semibold">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            {isId ? 'ARSITEKTUR PRIVAT' : 'ISOLATED RUNTIME'}
+          </span>
+          <span>PocketBase + SQLite</span>
+        </div>
+
+        <div className="space-y-6 my-auto py-8 max-w-lg">
+          <div className="auth-quote">
+            {isId
+              ? 'Semua lamaran, riset lowongan, wawancara, dan hitung THP dalam satu alur rapi.'
+              : 'Track every application, role fit score, interview, and compensation offer in one flow.'}
+          </div>
+
+          <div className="grid gap-3">
+            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-start gap-3.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 flex items-center justify-center flex-shrink-0">
+                <Briefcase size={16} />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  {isId ? 'Hierarki Pipeline Monotonik' : 'Monotonic Funnel Integrity'}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                  {isId
+                    ? 'Progres lamaran bergerak maju dari Wishlist ke Offer tanpa tertimpa notifikasi lama.'
+                    : 'Progress advances cleanly from Wishlist to Offer without late notifications downgrading stages.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-start gap-3.5">
+              <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.1] text-zinc-200 flex items-center justify-center flex-shrink-0">
+                <Target size={16} />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  {isId ? 'Evaluasi Kecocokan & Dealbreaker' : 'Deterministic Triage & Fit Engine'}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                  {isId
+                    ? 'Uji syarat lowongan terhadap keahlian dan batas gaji sebelum mengirim lamaran.'
+                    : 'Screen job descriptions against your skills and expectations before applying.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-start gap-3.5">
+              <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/[0.1] text-zinc-200 flex items-center justify-center flex-shrink-0">
+                <Scale size={16} />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-100">
+                  {isId ? 'Simulasi Gaji Nett PPh 21 TER & BPJS' : 'Net Take Home Pay Calculator'}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                  {isId
+                    ? 'Bandingkan kompensasi paket penawaran, potongan pajak, hingga biaya komuter.'
+                    : 'Compare offer compensation packages side by side after tax, deductions, and commute cost.'}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div className="auth-aside-foot">
-          <span>Protected by your PocketBase instance</span>
+          <span>owner = @request.auth.id · AES-256 Token Vault</span>
           <i />
         </div>
       </aside>

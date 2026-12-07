@@ -124,6 +124,39 @@ export function markScrapedJobAsSavedItem(existingJobs: ScrapedJob[], id: string
   return existingJobs.map((j) => (j.id === id ? { ...j, isSavedToPipeline: true } : j));
 }
 
+type ScrapedJobRecordLike = {
+  id: string;
+  url?: string;
+  title?: string;
+  company?: string;
+  platform?: string;
+  domain?: string;
+  notes?: string;
+  isSavedToPipeline?: boolean;
+  created?: string;
+};
+
+function mapRecordToScrapedJob(r: ScrapedJobRecordLike): ScrapedJob {
+  return {
+    id: r.id,
+    url: String(r.url || ''),
+    title: String(r.title || 'Lowongan Kerja'),
+    company: String(r.company || ''),
+    platform: (r.platform || 'Other') as JobPlatform,
+    domain: String(r.domain || ''),
+    createdAt: r.created || new Date().toISOString(),
+    isSavedToPipeline: Boolean(r.isSavedToPipeline),
+    notes: String(r.notes || ''),
+  };
+}
+
+async function getAuthedPb() {
+  if (typeof window === 'undefined') return null;
+  const { pb, isOfflineMode } = await import('../lib/pocketbase');
+  if (isOfflineMode() || !pb.authStore.isValid || !pb.authStore.model?.id) return null;
+  return { pb, ownerId: pb.authStore.model.id };
+}
+
 export function useScrapedJobs() {
   const [scrapedJobs, setScrapedJobs] = useState<ScrapedJob[]>(loadStoredScrapedJobs);
 
@@ -135,15 +168,51 @@ export function useScrapedJobs() {
     }
   }, []);
 
+  const syncCreateJobs = useCallback(async (items: ScrapedJob[]) => {
+    if (items.length === 0) return;
+    try {
+      const ctx = await getAuthedPb();
+      if (!ctx) return;
+      for (const item of items) {
+        try {
+          const rec = await ctx.pb.collection('scraped_jobs').create<ScrapedJobRecordLike>(
+            {
+              owner: ctx.ownerId,
+              url: item.url,
+              title: item.title,
+              company: item.company || '',
+              platform: item.platform,
+              domain: item.domain || '',
+              notes: item.notes || '',
+              isSavedToPipeline: Boolean(item.isSavedToPipeline),
+            },
+            { requestKey: null }
+          );
+          const mapped = mapRecordToScrapedJob(rec);
+          setScrapedJobs((prev) => {
+            const next = prev.map((j) => (j.url === item.url ? mapped : j));
+            saveStoredScrapedJobs(next);
+            return next;
+          });
+        } catch {
+          // Unique constraint or offline fallback keeps local entry intact
+        }
+      }
+    } catch {
+      // Offline mode uses localStorage
+    }
+  }, []);
+
   const addSingleJob = useCallback(
     (url: string, customTitle?: string, customCompany?: string) => {
       const { next, added } = addScrapedJobItem(scrapedJobs, url, customTitle, customCompany);
       if (added) {
         persistJobs(next);
+        void syncCreateJobs([added]);
       }
       return added;
     },
-    [scrapedJobs, persistJobs]
+    [scrapedJobs, persistJobs, syncCreateJobs]
   );
 
   const addBatchJobs = useCallback(
@@ -151,33 +220,111 @@ export function useScrapedJobs() {
       const { next, added } = addBatchScrapedJobItems(scrapedJobs, rawText);
       if (added.length > 0) {
         persistJobs(next);
+        void syncCreateJobs(added);
       }
       return added;
     },
-    [scrapedJobs, persistJobs]
+    [scrapedJobs, persistJobs, syncCreateJobs]
   );
 
   const removeJob = useCallback(
     (id: string) => {
+      const target = scrapedJobs.find((j) => j.id === id);
       const next = removeScrapedJobItem(scrapedJobs, id);
       persistJobs(next);
+      void (async () => {
+        try {
+          const ctx = await getAuthedPb();
+          if (!ctx) return;
+          let recordId = id.startsWith('scout_') ? '' : id;
+          if (!recordId && target?.url) {
+            const found = await ctx.pb.collection('scraped_jobs').getList<ScrapedJobRecordLike>(1, 1, {
+              filter: `url = "${target.url.replace(/"/g, '\\"')}"`,
+              requestKey: null,
+            });
+            recordId = found.items[0]?.id || '';
+          }
+          if (recordId) {
+            await ctx.pb.collection('scraped_jobs').delete(recordId, { requestKey: null });
+          }
+        } catch {
+          // Offline mode deletes local cache only
+        }
+      })();
     },
     [scrapedJobs, persistJobs]
   );
 
   const markAsSaved = useCallback(
     (id: string) => {
+      const target = scrapedJobs.find((j) => j.id === id);
       const next = markScrapedJobAsSavedItem(scrapedJobs, id);
       persistJobs(next);
+      void (async () => {
+        try {
+          const ctx = await getAuthedPb();
+          if (!ctx) return;
+          let recordId = id.startsWith('scout_') ? '' : id;
+          if (!recordId && target?.url) {
+            const found = await ctx.pb.collection('scraped_jobs').getList<ScrapedJobRecordLike>(1, 1, {
+              filter: `url = "${target.url.replace(/"/g, '\\"')}"`,
+              requestKey: null,
+            });
+            recordId = found.items[0]?.id || '';
+          }
+          if (recordId) {
+            await ctx.pb
+              .collection('scraped_jobs')
+              .update(recordId, { isSavedToPipeline: true }, { requestKey: null });
+          }
+        } catch {
+          // Offline mode updates local cache only
+        }
+      })();
     },
     [scrapedJobs, persistJobs]
   );
 
   const clearAllJobs = useCallback(() => {
     persistJobs([]);
+    void (async () => {
+      try {
+        const ctx = await getAuthedPb();
+        if (!ctx) return;
+        const rows = await ctx.pb.collection('scraped_jobs').getFullList<ScrapedJobRecordLike>({
+          requestKey: null,
+        });
+        await Promise.allSettled(
+          rows.map((r: ScrapedJobRecordLike) =>
+            ctx.pb.collection('scraped_jobs').delete(r.id, { requestKey: null })
+          )
+        );
+      } catch {
+        // Offline mode clears local cache only
+      }
+    })();
   }, [persistJobs]);
 
   useEffect(() => {
+    let cancelled = false;
+    const loadFromPb = async () => {
+      try {
+        const ctx = await getAuthedPb();
+        if (!ctx || cancelled) return;
+        const rows = await ctx.pb.collection('scraped_jobs').getFullList<ScrapedJobRecordLike>({
+          sort: '-created',
+          requestKey: null,
+        });
+        if (cancelled) return;
+        const mapped = rows.map(mapRecordToScrapedJob);
+        setScrapedJobs(mapped);
+        saveStoredScrapedJobs(mapped);
+      } catch {
+        // Fallback to localStorage cache
+      }
+    };
+    void loadFromPb();
+
     const handleStorageChange = () => {
       setScrapedJobs(loadStoredScrapedJobs());
     };
@@ -185,10 +332,14 @@ export function useScrapedJobs() {
       window.addEventListener('applyflow_scraped_jobs_changed', handleStorageChange);
       window.addEventListener('storage', handleStorageChange);
       return () => {
+        cancelled = true;
         window.removeEventListener('applyflow_scraped_jobs_changed', handleStorageChange);
         window.removeEventListener('storage', handleStorageChange);
       };
     }
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return {

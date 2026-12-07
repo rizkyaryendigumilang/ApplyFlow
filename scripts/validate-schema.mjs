@@ -7,7 +7,7 @@ const migration = (await Promise.all(migrationFiles.map(name => readFile(new URL
 const byName = new Map(collections.map((collection) => [collection.name, collection]));
 
 assert.equal(byName.get('users')?.type, 'auth');
-for (const name of ['applications', 'interviews', 'cv_artifacts', 'applyflow_drafts', 'candidate_profiles', 'job_leads', 'gmail_connections', 'application_events', 'recruitment_notifications']) {
+for (const name of ['applications', 'interviews', 'cv_artifacts', 'applyflow_drafts', 'candidate_profiles', 'job_leads', 'gmail_connections', 'application_events', 'recruitment_notifications', 'offers', 'professional_contacts', 'scraped_jobs', 'team_members']) {
   const collection = byName.get(name);
   assert.ok(collection, `${name} collection is missing`);
   assert.match(collection.listRule, /@request\.auth\.id/);
@@ -15,11 +15,18 @@ for (const name of ['applications', 'interviews', 'cv_artifacts', 'applyflow_dra
 }
 assert.equal(byName.get('applications').schema.find((field) => field.name === 'cvArtifact').options.collectionId, 'cv_artifacts');
 assert.match(byName.get('applications').createRule, /cvArtifact\.owner = @request\.auth\.id/);
+assert.match(byName.get('applications').createRule, /leadSource\.owner = @request\.auth\.id/);
+assert.match(byName.get('job_leads').createRule, /promotedApplication\.owner = @request\.auth\.id/);
+assert.match(byName.get('recruitment_notifications').createRule, /matchedApplication\.owner = @request\.auth\.id/);
+assert.match(byName.get('professional_contacts').createRule, /associatedApplication\.owner = @request\.auth\.id/);
+assert.match(byName.get('offers').createRule, /application\.owner = @request\.auth\.id/);
 assert.ok(byName.get('applications').indexes.some((index) => index.includes('(owner, created)')));
 assert.ok(byName.get('applications').indexes.some((index) => index.includes('(owner, cvArtifact)')));
+assert.ok(byName.get('applications').indexes.some((index) => index.includes('(owner, externalJobId)')));
 assert.ok(byName.get('interviews').indexes.some((index) => index.includes('(owner, application)')));
 assert.equal(byName.get('applyflow_drafts').schema.find((field) => field.name === 'selectedCvArtifact').options.collectionId, 'cv_artifacts');
 assert.match(byName.get('applyflow_drafts').createRule, /selectedCvArtifact\.owner = @request\.auth\.id/);
+assert.ok(byName.get('team_members').indexes.some((index) => index.includes('(owner, email)')));
 for (const collection of collections) {
   assert.match(migration, new RegExp(`(?:"name"|name)\\s*:\\s*"${collection.name}"`), `${collection.name} missing from initial migration`);
   for (const field of collection.schema) {

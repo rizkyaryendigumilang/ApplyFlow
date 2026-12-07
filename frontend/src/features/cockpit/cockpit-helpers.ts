@@ -141,3 +141,28 @@ export function calculateFunnelStats(applications: RadarApp[]): FunnelStats {
     responseRatePercent,
   };
 }
+
+const JAKARTA_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * Formats workspace date label pinned to Asia/Jakarta timezone.
+ */
+export function formatWorkspaceDateLabel(date: Date, locale: 'id' | 'en'): string {
+  return new Intl.DateTimeFormat(locale === 'id' ? 'id-ID' : 'en-US', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  }).format(date);
+}
+
+/**
+ * Returns milliseconds remaining until next midnight (00:00:01) in Asia/Jakarta (UTC+7).
+ */
+export function msUntilNextJakartaMidnight(now: Date = new Date()): number {
+  const jakartaNowMs = now.getTime() + JAKARTA_OFFSET_MS;
+  const dayMs = 24 * 60 * 60 * 1000;
+  const msSinceMidnight = ((jakartaNowMs % dayMs) + dayMs) % dayMs;
+  return dayMs - msSinceMidnight + 1000;
+}

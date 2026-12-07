@@ -26,35 +26,19 @@ export interface StarCoachModalProps {
 const COMMON_QUESTION_BANK = [
   {
     category: 'Behavioral' as const,
-    question: 'Tell me about a time you handled a critical production incident or system outage under high pressure.',
-    defaultSituation: 'During our Black Friday flash sale at Tokopedia, the payment checkout microservice experienced a sudden 500% spike in traffic, exhausting database connection pools and driving latency to 8.5 seconds.',
-    defaultTask: 'As the on-call DevOps lead, I was tasked with restoring checkout availability within our 15-minute P1 SLA without corrupting inflight transactions.',
-    defaultAction: 'I immediately triggered an automated circuit-breaker via Envoy to shed non-critical telemetry traffic, increased the Redis read-replica pool, and provisioned 3 additional read replicas using Terraform.',
-    defaultResult: 'System latency dropped back to 180ms within 9 minutes, restoring 100% transaction processing and preventing an estimated $140,000 in abandoned checkout revenue.',
+    question: 'Ceritakan saat Anda menangani insiden produksi kritis di bawah tekanan tinggi.',
   },
   {
     category: 'Conflict' as const,
-    question: 'Describe a situation where you had a strong disagreement with a Tech Lead or Product Manager on architectural decisions.',
-    defaultSituation: 'Our team was pressured to deploy a monolithic release to meet an urgent Q3 product deadline without automated rollback capabilities.',
-    defaultTask: 'I needed to balance the urgent business deadline with platform reliability and disaster recovery compliance.',
-    defaultAction: 'Instead of outright refusing, I formulated a canary deployment compromise using feature flags, allowing 10% gradual user traffic rollout while validating telemetry.',
-    defaultResult: 'The feature launched on the target date with zero customer downtime, and the canary caught two critical edge-case bugs before 100% rollout.',
+    question: 'Bagaimana Anda menyelesaikan perbedaan pendapat teknis dengan Tech Lead atau PM?',
   },
   {
     category: 'Technical' as const,
-    question: 'Walk me through a project where you significantly optimized cloud infrastructure costs or performance.',
-    defaultSituation: 'Our AWS monthly cloud expenditure had surged past $90,000/month due to unoptimized EC2 on-demand instances and idle dev environments.',
-    defaultTask: 'I took ownership of a cloud FinOps initiative aiming to reduce monthly compute cost by at least 25% without impacting developer velocity.',
-    defaultAction: 'I implemented Karpenter for dynamic spot-instance autoscaling on EKS, scheduled automated shutdown of non-prod clusters on nights/weekends, and converted static EBS volumes to gp3.',
-    defaultResult: 'Slashed AWS spend by $28,000/month (31% cost reduction) and reinvested savings into enhanced multi-region disaster recovery.',
+    question: 'Jelaskan proyek optimasi performa atau efisiensi biaya infrastruktur terbesar Anda.',
   },
   {
     category: 'Leadership' as const,
-    question: 'Tell me about a time you mentored a junior engineer or drove technical adoption across the organization.',
-    defaultSituation: 'Several squads struggled with inconsistent Docker builds and slow manual deployment handoffs.',
-    defaultTask: 'I aimed to elevate team engineering standards and establish standardized CI/CD pipelines across 6 squad teams.',
-    defaultAction: 'I hosted weekly pair-programming workshops, open-sourced a reusable GitHub Actions workflow template with automated security scanning, and documented architectural decision records (ADRs).',
-    defaultResult: 'Deployment cycle time was reduced from 45 minutes to 7 minutes, and 12 junior engineers independently managed their squad release pipelines.',
+    question: 'Ceritakan inisiatif Anda membimbing rekan tim atau menyeragamkan standar kerja.',
   },
 ];
 
@@ -64,31 +48,24 @@ const ACTION_VERBS = [
   'resolved', 'mitigated', 'scaled', 'delivered', 'established'
 ];
 
-export function StarCoachModal({
-  isOpen,
+export function StarCoachModal(props: StarCoachModalProps) {
+  if (!props.isOpen) return null;
+  return <StarCoachModalContent {...props} />;
+}
+
+function StarCoachModalContent({
   onClose,
   interview,
-  roleTitle = 'Software Engineer',
-  companyName = 'Company',
+  roleTitle = '',
+  companyName = '',
   onSaveStories,
 }: StarCoachModalProps) {
-  if (!isOpen) return null;
 
   const [stories, setStories] = useState<StarStory[]>(() => {
     if (interview?.starStories && interview.starStories.length > 0) {
       return interview.starStories;
     }
-    return [
-      {
-        id: 'star-1',
-        category: 'Behavioral',
-        question: COMMON_QUESTION_BANK[0].question,
-        situation: COMMON_QUESTION_BANK[0].defaultSituation,
-        task: COMMON_QUESTION_BANK[0].defaultTask,
-        action: COMMON_QUESTION_BANK[0].defaultAction,
-        result: COMMON_QUESTION_BANK[0].defaultResult,
-      },
-    ];
+    return [];
   });
 
   const [activeStoryIndex, setActiveStoryIndex] = useState(0);
@@ -168,22 +145,21 @@ export function StarCoachModal({
     };
   }, [currentStory]);
 
-  const handleAddNewStory = (preset?: typeof COMMON_QUESTION_BANK[0]) => {
+  const handleAddNewStory = (preset?: (typeof COMMON_QUESTION_BANK)[number]) => {
     const newStory: StarStory = {
       id: `star-${Date.now()}`,
       category: preset?.category || 'Behavioral',
-      question: preset?.question || 'Describe a challenging engineering task and how you overcame it.',
-      situation: preset?.defaultSituation || '',
-      task: preset?.defaultTask || '',
-      action: preset?.defaultAction || '',
-      result: preset?.defaultResult || '',
+      question: preset?.question || '',
+      situation: '',
+      task: '',
+      action: '',
+      result: '',
     };
     setStories([...stories, newStory]);
     setActiveStoryIndex(stories.length);
   };
 
   const handleDeleteStory = (indexToDelete: number) => {
-    if (stories.length <= 1) return;
     const filtered = stories.filter((_, idx) => idx !== indexToDelete);
     setStories(filtered);
     setActiveStoryIndex(Math.max(0, indexToDelete - 1));
@@ -207,6 +183,7 @@ export function StarCoachModal({
   };
 
   const handleCopyFormatted = async () => {
+    if (!currentStory) return;
     const formatted = `[INTERVIEW STAR CHEAT-SHEET]
 Position: ${roleTitle} @ ${companyName}
 Question: ${currentStory.question}
@@ -293,7 +270,7 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
               </span>
             </div>
             <h2 style={{ fontSize: '18px', margin: '4px 0 0', fontWeight: 600 }}>
-              STAR Method Answer Coach · {roleTitle} @ {companyName}
+              STAR Method Answer Coach{roleTitle || companyName ? ` · ${[roleTitle, companyName].filter(Boolean).join(' @ ')}` : ''}
             </h2>
           </div>
 
@@ -405,19 +382,17 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
                     >
                       {st.category || 'Story'} #{idx + 1}
                     </span>
-                    {stories.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteStory(idx);
-                        }}
-                        style={{ border: 'none', background: 'none', color: '#a0a59b', cursor: 'pointer', fontSize: '13px' }}
-                        title="Delete this story"
-                      >
-                        ×
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteStory(idx);
+                      }}
+                      style={{ border: 'none', background: 'none', color: '#a0a59b', cursor: 'pointer', fontSize: '13px' }}
+                      title="Delete this story"
+                    >
+                      ×
+                    </button>
                   </div>
                   <div style={{ fontWeight: 500, color: '#202320', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {st.question}
@@ -458,6 +433,21 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
 
           {/* Right: Interactive STAR Builder & Live Coach */}
           <main style={{ padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {!currentStory ? (
+              <div style={{ padding: '48px 24px', textAlign: 'center', color: '#71717a', fontSize: '13px' }}>
+                <p style={{ marginBottom: '12px' }}>
+                  Belum ada cerita STAR yang dibuat. Klik <b>+ New</b> atau pilih salah satu topik pertanyaan di panel kiri untuk mulai menulis pengalaman asli Anda.
+                </p>
+                <button
+                  type="button"
+                  className="primary compact-btn"
+                  onClick={() => handleAddNewStory()}
+                >
+                  + Buat Cerita STAR Baru
+                </button>
+              </div>
+            ) : (
+            <>
             {/* Target Question */}
             <div>
               <label style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 600, color: '#777c73', display: 'block', marginBottom: '4px' }}>
@@ -472,7 +462,8 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
                   width: '100%',
                   padding: '9px 12px',
                   border: '1px solid #dedfd8',
-                  background: '#fff',
+                  background: '#ffffff',
+                  color: '#18181b',
                   fontSize: '13px',
                   fontWeight: 600,
                   borderRadius: '3px',
@@ -496,7 +487,7 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
                   value={currentStory.situation}
                   onChange={(e) => updateCurrentStory({ situation: e.target.value })}
                   placeholder="Konteks perusahaan, skala sistem, dan masalah kritis yang terjadi..."
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', fontSize: '12px', lineHeight: 1.4 }}
+                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', background: '#ffffff', color: '#18181b', fontSize: '12px', lineHeight: 1.4 }}
                 />
               </div>
 
@@ -514,7 +505,7 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
                   value={currentStory.task}
                   onChange={(e) => updateCurrentStory({ task: e.target.value })}
                   placeholder="Tanggung jawab spesifik Anda dalam menyelesaikan krisis/proyek tersebut..."
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', fontSize: '12px', lineHeight: 1.4 }}
+                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', background: '#ffffff', color: '#18181b', fontSize: '12px', lineHeight: 1.4 }}
                 />
               </div>
 
@@ -532,7 +523,7 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
                   value={currentStory.action}
                   onChange={(e) => updateCurrentStory({ action: e.target.value })}
                   placeholder="Langkah taktis yang Anda lakukan: tooling, koordinasi, mitigasi, debugging..."
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', fontSize: '12px', lineHeight: 1.4 }}
+                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', background: '#ffffff', color: '#18181b', fontSize: '12px', lineHeight: 1.4 }}
                 />
               </div>
 
@@ -550,7 +541,7 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
                   value={currentStory.result}
                   onChange={(e) => updateCurrentStory({ result: e.target.value })}
                   placeholder="Hasil nyata: 'Latency turun 40%', 'Menghemat $25k/bulan', 'Zero downtime'..."
-                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', fontSize: '12px', lineHeight: 1.4 }}
+                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #dedfd8', background: '#ffffff', color: '#18181b', fontSize: '12px', lineHeight: 1.4 }}
                 />
               </div>
             </div>
@@ -628,6 +619,8 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
                 </div>
               )}
             </div>
+            </>
+            )}
           </main>
         </div>
       </div>

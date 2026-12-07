@@ -1,4 +1,5 @@
 import type { CandidateProfile, JobLeadEvaluation } from './pb-types';
+import { sanitizeAiText } from './sanitize-ai-input.ts';
 
 const COMMON_TECH_SKILLS = [
   'Kubernetes', 'Docker', 'AWS', 'GCP', 'Azure', 'Terraform', 'Ansible', 'Linux',
@@ -59,8 +60,11 @@ export function evaluateJobFit(
   company: string,
   profile: CandidateProfile
 ): { matchScore: number; evaluation: JobLeadEvaluation } {
-  const lowerJd = rawJd.toLowerCase();
-  const lowerTitle = title.toLowerCase();
+  const safeJd = sanitizeAiText(rawJd);
+  const safeTitle = sanitizeAiText(title, 200);
+  const safeCompany = sanitizeAiText(company, 200);
+  const lowerJd = safeJd.toLowerCase();
+  const lowerTitle = safeTitle.toLowerCase();
 
   // 1. Tier 1: Dealbreaker Check
   const detectedDealbreakers: string[] = [];
@@ -82,7 +86,7 @@ export function evaluateJobFit(
   }
 
   // Stated Salary Check against Candidate Min Salary
-  const statedSalary = extractStatedSalary(rawJd);
+  const statedSalary = extractStatedSalary(safeJd);
   if (statedSalary && statedSalary.max && profile.minSalary && profile.minSalary > 0) {
     if (statedSalary.max < profile.minSalary) {
       detectedDealbreakers.push(`Stated max compensation (Rp ${(statedSalary.max / 1000000).toFixed(1)}M) below your minimum (Rp ${(profile.minSalary / 1000000).toFixed(1)}M)`);
@@ -90,7 +94,7 @@ export function evaluateJobFit(
   }
 
   // 2. Dynamic Skill Extraction & Matching
-  const jdSkills = extractSkillsFromText(rawJd, profile.skills);
+  const jdSkills = extractSkillsFromText(safeJd, profile.skills);
   const candidateSkills = profile.skills.map(s => s.trim()).filter(Boolean);
 
   const matchedSkills: string[] = [];
@@ -146,7 +150,7 @@ export function evaluateJobFit(
   const pros: string[] = [];
   const cons: string[] = [];
 
-  if (roleMatchScore >= 80) pros.push(`Role title perfectly aligns with your target: "${title}"`);
+  if (roleMatchScore >= 80) pros.push(`Role title perfectly aligns with your target: "${safeTitle}"`);
   if (matchedSkills.length > 0) pros.push(`Matches ${matchedSkills.length} of your key competencies (${matchedSkills.slice(0, 4).join(', ')})`);
   if (/\b(remote|wfh|work from anywhere)\b/i.test(lowerJd)) pros.push('Remote work arrangement supported');
   if (statedSalary && statedSalary.min && profile.minSalary && statedSalary.min >= profile.minSalary) {
@@ -158,7 +162,7 @@ export function evaluateJobFit(
   if (matchScore < 60) cons.push('Low overall alignment with candidate target profile');
 
   // 7. Strategic Cover Angle (for ApplyFlow handoff)
-  let suggestedAngle = `Highlight your proven experience in ${matchedSkills.slice(0, 3).join(', ')} and emphasize direct value delivery for ${company}.`;
+  let suggestedAngle = `Highlight your proven experience in ${matchedSkills.slice(0, 3).join(', ')} and emphasize direct value delivery for ${safeCompany}.`;
   if (missingSkills.length > 0) {
     suggestedAngle += ` Proactively address ${missingSkills[0]} by framing your fast learning agility and transferable architectural experience.`;
   }
