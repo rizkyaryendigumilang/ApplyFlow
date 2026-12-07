@@ -62,7 +62,7 @@ jobs:
           VITE_TELEGRAM_BOT_USERNAME: ${{ vars.VITE_TELEGRAM_BOT_USERNAME || secrets.VITE_TELEGRAM_BOT_USERNAME || '' }}
         run: |
           set -euo pipefail
-          npm --prefix frontend exec -- vite build --base=/applyflow/
+          (cd frontend && npx vite build --base=/applyflow/)
 
           # Scope PWA manifest, favicon, and Service Worker strictly to /applyflow/
           python3 - <<'PY'
