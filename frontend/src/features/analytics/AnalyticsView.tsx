@@ -6,7 +6,7 @@ import {
   FileText,
 } from 'lucide-react';
 import type { Application, CVArtifact } from '../../lib/pb-types';
-import { idr, responseRate } from '../../lib/utils';
+import { getEffectiveMaxSalary, getEffectiveMonthlySalary, idr, responseRate } from '../../lib/utils';
 import { exportApplicationsToCSV, triggerDownload } from '../../lib/data-transfer';
 
 export interface AnalyticsViewProps {
@@ -49,8 +49,8 @@ export function AnalyticsView({ applications, cvs }: AnalyticsViewProps) {
   // Salary distribution analysis
   const salaryStats = useMemo(() => {
     const salaries = applications
-      .filter((a) => a.salaryMax > 0)
-      .map((a) => (a.salaryPeriod === 'annual' ? a.salaryMax / 12 : a.salaryMax));
+      .map((a) => getEffectiveMonthlySalary(a))
+      .filter((v) => v > 0);
 
     if (salaries.length === 0) return { min: 0, max: 0, avg: 0, median: 0 };
     const sorted = salaries.toSorted((a, b) => a - b);
@@ -259,7 +259,7 @@ export function AnalyticsView({ applications, cvs }: AnalyticsViewProps) {
             <div className="flex items-center justify-between py-2.5">
               <span className="text-zinc-600 dark:text-zinc-400">Total Peluang dengan Informasi Gaji</span>
               <b className="font-mono text-zinc-800 dark:text-zinc-200">
-                {applications.filter((a) => a.salaryMax > 0).length} dari {applications.length} posisi
+                {applications.filter((a) => getEffectiveMaxSalary(a) > 0).length} dari {applications.length} posisi
               </b>
             </div>
           </div>

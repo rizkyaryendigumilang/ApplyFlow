@@ -13,10 +13,10 @@ export function SettingsAboutTab() {
 
       <div className="settings-card">
         <div className="about-hero">
-          <div className="brand-mark">J</div>
+          <div className="brand-mark">AF</div>
           <div>
-            <h3>Junction Career CRM</h3>
-            <p>Version 1.4.0 · Enterprise Career Pipeline &amp; Funnel Engine</p>
+            <h3>ApplyFlow Career CRM</h3>
+            <p>Version 1.5.0 · Enterprise Career Pipeline &amp; Funnel Engine</p>
           </div>
         </div>
 
@@ -82,7 +82,7 @@ export function SettingsAboutTab() {
           </div>
           <div className="spec-item">
             <span>Offline Engine</span>
-            <strong>Service Worker v2 (Stale-While-Revalidate Caching)</strong>
+            <strong>Service Worker v5 (Network-First Navigation)</strong>
           </div>
           <div className="spec-item">
             <span>Touch Physics</span>
@@ -104,7 +104,7 @@ export function SettingsAboutTab() {
               minHeight: '44px',
             }}
           >
-            <Smartphone size={16} /> Pasang Junction ke Layar Utama Ponsel / Desktop
+            <Smartphone size={16} /> Pasang ApplyFlow ke Layar Utama Ponsel / Desktop
           </button>
         )}
 

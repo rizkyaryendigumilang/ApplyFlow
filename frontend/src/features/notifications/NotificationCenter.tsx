@@ -12,6 +12,8 @@ import {
 import type { Application, Interview } from '../../lib/pb-types';
 import { daysSince } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
+import { getActiveUserId } from '../../lib/pocketbase';
+import { readScopedJson, writeScopedJson } from '../../lib/storage-scope';
 
 export interface NotificationCenterProps {
   isOpen: boolean;
@@ -31,14 +33,9 @@ export function NotificationCenter({
   const { locale } = useI18n();
   const isId = locale === 'id';
   const [activeTab, setActiveTab] = useState<'alerts' | 'reminders' | 'preferences'>('alerts');
-  const [readItems, setReadItems] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem('junction_read_notifications');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [readItems, setReadItems] = useState<Record<string, boolean>>(() =>
+    readScopedJson<Record<string, boolean>>('junction_read_notifications', {}, undefined, getActiveUserId())
+  );
 
   const [channels, setChannels] = useState({
     emailAlerts: true,
@@ -120,12 +117,8 @@ export function NotificationCenter({
   const markAsRead = (id: string) => {
     const updated = { ...readItems, [id]: true };
     setReadItems(updated);
-    try {
-      localStorage.setItem('junction_read_notifications', JSON.stringify(updated));
-      window.dispatchEvent(new Event('junction-notifications-read'));
-    } catch {
-      // ignore
-    }
+    writeScopedJson('junction_read_notifications', updated, undefined, getActiveUserId());
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('junction-notifications-read'));
   };
 
   const markAllAsRead = () => {
@@ -134,12 +127,8 @@ export function NotificationCenter({
       updated[item.id] = true;
     });
     setReadItems(updated);
-    try {
-      localStorage.setItem('junction_read_notifications', JSON.stringify(updated));
-      window.dispatchEvent(new Event('junction-notifications-read'));
-    } catch {
-      // ignore
-    }
+    writeScopedJson('junction_read_notifications', updated, undefined, getActiveUserId());
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('junction-notifications-read'));
   };
 
   return (
@@ -155,7 +144,7 @@ export function NotificationCenter({
       <aside className="drawer" style={{ width: 'min(480px, 100%)' }}>
         <div className="drawer-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Bell size={18} style={{ color: '#18181b' }} />
+            <Bell size={18} style={{ color: 'var(--text-main)' }} />
             <span className="eyebrow" style={{ margin: 0 }}>
               {isId ? 'PUSAT PEMBERITAHUAN' : 'NOTIFICATION CENTER'}
             </span>
@@ -166,7 +155,7 @@ export function NotificationCenter({
         </div>
 
         <div style={{ margin: '20px 0 16px' }}>
-          <h2 style={{ fontSize: '20px', margin: '0 0 4px', fontWeight: 600 }}>
+          <h2 style={{ fontSize: '20px', margin: '0 0 4px', fontWeight: 600, color: 'var(--text-main)' }}>
             {isId ? 'Peringatan & Pengingat' : 'Alerts & Reminders'}
           </h2>
           <p className="muted" style={{ margin: 0 }}>
@@ -180,8 +169,9 @@ export function NotificationCenter({
         <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             gap: '16px',
-            borderBottom: '1px solid #dedfd8',
+            borderBottom: '1px solid var(--border-card)',
             marginBottom: '16px',
             fontSize: '12px',
           }}
@@ -191,8 +181,8 @@ export function NotificationCenter({
             style={{
               paddingBottom: '10px',
               fontWeight: 600,
-              borderBottom: activeTab === 'alerts' ? '2px solid #18181b' : '2px solid transparent',
-              color: activeTab === 'alerts' ? '#09090b' : '#71717a',
+              borderBottom: activeTab === 'alerts' ? '2px solid var(--text-main)' : '2px solid transparent',
+              color: activeTab === 'alerts' ? 'var(--text-main)' : 'var(--text-muted)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
@@ -202,12 +192,12 @@ export function NotificationCenter({
             {unreadAlertsCount > 0 && (
               <span
                 style={{
-                  font: "10px 'DM Mono'",
-                  background: '#fef2f2',
-                  color: '#dc2626',
+                  font: '10px var(--font-mono)',
+                  background: 'rgba(239, 68, 68, 0.14)',
+                  color: '#ef4444',
                   padding: '1px 6px',
                   borderRadius: '10px',
-                  border: '1px solid #fecaca',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
                 }}
               >
                 {unreadAlertsCount}
@@ -220,8 +210,8 @@ export function NotificationCenter({
             style={{
               paddingBottom: '10px',
               fontWeight: 600,
-              borderBottom: activeTab === 'reminders' ? '2px solid #18181b' : '2px solid transparent',
-              color: activeTab === 'reminders' ? '#09090b' : '#71717a',
+              borderBottom: activeTab === 'reminders' ? '2px solid var(--text-main)' : '2px solid transparent',
+              color: activeTab === 'reminders' ? 'var(--text-main)' : 'var(--text-muted)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
@@ -230,11 +220,12 @@ export function NotificationCenter({
             <Calendar size={14} /> {isId ? 'Jadwal Wawancara' : 'Interview Reminders'}
             <span
               style={{
-                font: "10px 'DM Mono'",
-                background: '#f4f4f5',
-                color: '#18181b',
+                font: '10px var(--font-mono)',
+                background: 'var(--bg-surface-tinted)',
+                color: 'var(--text-main)',
                 padding: '1px 6px',
                 borderRadius: '10px',
+                border: '1px solid var(--border-card)',
               }}
             >
               {interviewReminders.length}
@@ -246,8 +237,8 @@ export function NotificationCenter({
             style={{
               paddingBottom: '10px',
               fontWeight: 600,
-              borderBottom: activeTab === 'preferences' ? '2px solid #18181b' : '2px solid transparent',
-              color: activeTab === 'preferences' ? '#09090b' : '#71717a',
+              borderBottom: activeTab === 'preferences' ? '2px solid var(--text-main)' : '2px solid transparent',
+              color: activeTab === 'preferences' ? 'var(--text-main)' : 'var(--text-muted)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
@@ -261,7 +252,7 @@ export function NotificationCenter({
         {activeTab === 'alerts' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '11px', color: '#888d82' }}>
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                 {isId ? `Menampilkan ${allAlerts.length} pengingat aktif` : `Showing ${allAlerts.length} actionable alerts`}
               </span>
               {unreadAlertsCount > 0 && (
@@ -269,7 +260,7 @@ export function NotificationCenter({
                   onClick={markAllAsRead}
                   style={{
                     fontSize: '11px',
-                    color: '#18181b',
+                    color: 'var(--text-main)',
                     fontWeight: 600,
                     textDecoration: 'underline',
                   }}
@@ -285,8 +276,9 @@ export function NotificationCenter({
                 <div
                   key={item.id}
                   style={{
-                    background: isRead ? '#f5f5f0' : '#fbfbf8',
-                    border: `1px solid ${isRead ? '#e5e7de' : '#d5dec4'}`,
+                    background: isRead ? 'var(--bg-surface-tinted)' : 'var(--bg-surface)',
+                    border: '1px solid var(--border-card)',
+                    borderRadius: '10px',
                     padding: '14px',
                     display: 'flex',
                     flexDirection: 'column',
@@ -305,20 +297,20 @@ export function NotificationCenter({
                           flexShrink: 0,
                         }}
                       />
-                      <strong style={{ fontSize: '13px', color: '#202320' }}>{item.title}</strong>
+                      <strong style={{ fontSize: '13px', color: 'var(--text-main)' }}>{item.title}</strong>
                     </div>
                     {!isRead && (
                       <button
                         onClick={() => markAsRead(item.id)}
                         title={isId ? 'Tandai sudah dibaca' : 'Mark as read'}
-                        style={{ color: '#888d82', padding: '2px' }}
+                        style={{ color: 'var(--text-muted)', padding: '2px' }}
                       >
                         <Check size={14} />
                       </button>
                     )}
                   </div>
 
-                  <p style={{ fontSize: '12px', color: '#666b62', margin: 0, lineHeight: 1.5 }}>
+                  <p style={{ fontSize: '12px', color: 'var(--text-body)', margin: 0, lineHeight: 1.5 }}>
                     {item.message}
                   </p>
 
@@ -329,10 +321,10 @@ export function NotificationCenter({
                       alignItems: 'center',
                       marginTop: '4px',
                       paddingTop: '8px',
-                      borderTop: '1px solid #ecece7',
+                      borderTop: '1px solid var(--border-card)',
                     }}
                   >
-                    <span style={{ font: "10px 'DM Mono'", color: '#888d82' }}>
+                    <span style={{ font: '10px var(--font-mono)', color: 'var(--text-muted)' }}>
                       {isId ? 'Tercatat' : 'Logged'}: {item.date}
                     </span>
                     <button
@@ -358,12 +350,13 @@ export function NotificationCenter({
                 style={{
                   textAlign: 'center',
                   padding: '36px 16px',
-                  color: '#888d82',
-                  border: '1px dashed #dedfd8',
+                  color: 'var(--text-muted)',
+                  border: '1px dashed var(--border-card)',
+                  borderRadius: '10px',
                 }}
               >
-                <CheckCircle2 size={32} style={{ color: '#10b981', marginBottom: '8px' }} />
-                <p style={{ fontSize: '13px', fontWeight: 600, color: '#202320', margin: '0 0 4px' }}>
+                <CheckCircle2 size={32} style={{ color: '#10b981', marginBottom: '8px', display: 'inline-block' }} />
+                <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', margin: '0 0 4px' }}>
                   {isId ? 'Semua Beres!' : 'All clear!'}
                 </p>
                 <p style={{ fontSize: '11px', margin: 0 }}>
@@ -383,8 +376,9 @@ export function NotificationCenter({
               <div
                 key={item.id}
                 style={{
-                  background: '#fbfbf8',
-                  border: '1px solid #dedfd8',
+                  background: 'var(--bg-surface-tinted)',
+                  border: '1px solid var(--border-card)',
+                  borderRadius: '10px',
                   padding: '14px',
                   display: 'flex',
                   flexDirection: 'column',
@@ -392,10 +386,10 @@ export function NotificationCenter({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Calendar size={15} style={{ color: '#18181b' }} />
-                  <strong style={{ fontSize: '13px', color: '#202320' }}>{item.title}</strong>
+                  <Calendar size={15} style={{ color: 'var(--text-main)' }} />
+                  <strong style={{ fontSize: '13px', color: 'var(--text-main)' }}>{item.title}</strong>
                 </div>
-                <p style={{ fontSize: '12px', color: '#666b62', margin: 0 }}>{item.message}</p>
+                <p style={{ fontSize: '12px', color: 'var(--text-body)', margin: 0 }}>{item.message}</p>
                 <div style={{ display: 'flex', justifySelf: 'flex-end', justifyContent: 'flex-end', marginTop: '6px' }}>
                   {item.app && (
                     <button
@@ -418,12 +412,13 @@ export function NotificationCenter({
                 style={{
                   textAlign: 'center',
                   padding: '36px 16px',
-                  color: '#888d82',
-                  border: '1px dashed #dedfd8',
+                  color: 'var(--text-muted)',
+                  border: '1px dashed var(--border-card)',
+                  borderRadius: '10px',
                 }}
               >
-                <Clock size={32} style={{ color: '#888d82', marginBottom: '8px' }} />
-                <p style={{ fontSize: '13px', fontWeight: 600, color: '#202320', margin: '0 0 4px' }}>
+                <Clock size={32} style={{ color: 'var(--text-muted)', marginBottom: '8px', display: 'inline-block' }} />
+                <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', margin: '0 0 4px' }}>
                   {isId ? 'Belum Ada Jadwal Wawancara' : 'No upcoming interviews scheduled'}
                 </p>
                 <p style={{ fontSize: '11px', margin: 0 }}>
@@ -439,18 +434,18 @@ export function NotificationCenter({
         {/* Tab Content: Preferences */}
         {activeTab === 'preferences' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, overflowY: 'auto' }}>
-            <div style={{ background: '#fbfbf8', border: '1px solid #dedfd8', padding: '16px' }}>
-              <h3 style={{ fontSize: '13px', margin: '0 0 12px', fontWeight: 600 }}>
+            <div style={{ background: 'var(--bg-surface-tinted)', border: '1px solid var(--border-card)', borderRadius: '10px', padding: '16px' }}>
+              <h3 style={{ fontSize: '13px', margin: '0 0 12px', fontWeight: 600, color: 'var(--text-main)' }}>
                 {isId ? 'Saluran Pemberitahuan' : 'Notification Channels'}
               </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', color: 'var(--text-body)' }}>
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', cursor: 'pointer' }}>
                   <span>{isId ? 'Notifikasi email untuk undangan wawancara' : 'Email notifications for interview invites'}</span>
                   <input
                     type="checkbox"
                     checked={channels.emailAlerts}
                     onChange={(e) => setChannels({ ...channels, emailAlerts: e.target.checked })}
-                    style={{ accentColor: '#18181b' }}
+                    style={{ accentColor: 'var(--accent-emerald)' }}
                   />
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', cursor: 'pointer' }}>
@@ -459,7 +454,7 @@ export function NotificationCenter({
                     type="checkbox"
                     checked={channels.telegramBot}
                     onChange={(e) => setChannels({ ...channels, telegramBot: e.target.checked })}
-                    style={{ accentColor: '#18181b' }}
+                    style={{ accentColor: 'var(--accent-emerald)' }}
                   />
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', cursor: 'pointer' }}>
@@ -468,25 +463,25 @@ export function NotificationCenter({
                     type="checkbox"
                     checked={channels.browserPush}
                     onChange={(e) => setChannels({ ...channels, browserPush: e.target.checked })}
-                    style={{ accentColor: '#18181b' }}
+                    style={{ accentColor: 'var(--accent-emerald)' }}
                   />
                 </label>
               </div>
             </div>
 
-            <div style={{ background: '#fbfbf8', border: '1px solid #dedfd8', padding: '16px' }}>
-              <h3 style={{ fontSize: '13px', margin: '0 0 12px', fontWeight: 600 }}>
+            <div style={{ background: 'var(--bg-surface-tinted)', border: '1px solid var(--border-card)', borderRadius: '10px', padding: '16px' }}>
+              <h3 style={{ fontSize: '13px', margin: '0 0 12px', fontWeight: 600, color: 'var(--text-main)' }}>
                 {isId ? 'Batas Waktu & Frekuensi' : 'Thresholds & Timing'}
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', textTransform: 'uppercase', color: '#888d82', marginBottom: '4px' }}>
+                  <label style={{ display: 'block', fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
                     {isId ? 'Batas Hari Tanpa Kabar (hari sebelum diingatkan)' : 'No-Response Warning Threshold (days without response)'}
                   </label>
                   <select
                     value={channels.ghostingWarningDays}
                     onChange={(e) => setChannels({ ...channels, ghostingWarningDays: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '8px', border: '1px solid #dedfd8', background: '#fff', fontSize: '12px' }}
+                    style={{ width: '100%', padding: '8px', border: '1px solid var(--border-card)', borderRadius: '8px', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '12px' }}
                   >
                     <option value={7}>{isId ? '7 hari (Lebih Awal)' : '7 days (Aggressive)'}</option>
                     <option value={14}>{isId ? '14 hari (Standar)' : '14 days (Standard)'}</option>
@@ -495,13 +490,13 @@ export function NotificationCenter({
                 </div>
 
                 <div>
-                  <label style={{ display: 'block', fontSize: '11px', textTransform: 'uppercase', color: '#888d82', marginBottom: '4px' }}>
+                  <label style={{ display: 'block', fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px' }}>
                     {isId ? 'Pengingat Sebelum Wawancara' : 'Interview Pre-alarm'}
                   </label>
                   <select
                     value={channels.interviewReminderHours}
                     onChange={(e) => setChannels({ ...channels, interviewReminderHours: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '8px', border: '1px solid #dedfd8', background: '#fff', fontSize: '12px' }}
+                    style={{ width: '100%', padding: '8px', border: '1px solid var(--border-card)', borderRadius: '8px', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '12px' }}
                   >
                     <option value={12}>{isId ? '12 jam sebelumnya' : '12 hours before'}</option>
                     <option value={24}>{isId ? '24 jam sebelumnya' : '24 hours before'}</option>
@@ -513,7 +508,7 @@ export function NotificationCenter({
           </div>
         )}
 
-        <div style={{ marginTop: 'auto', paddingTop: '16px', borderTop: '1px solid #dedfd8' }}>
+        <div style={{ marginTop: 'auto', paddingTop: '16px', borderTop: '1px solid var(--border-card)' }}>
           <button className="primary full" onClick={onClose}>
             {isId ? 'Tutup' : 'Close'}
           </button>

@@ -37,6 +37,33 @@ interface AiAgentStudioViewProps {
   onNavigateToPipeline: () => void;
 }
 
+const STARTER_JOB_TEMPLATES: RawJobInput[] = [
+  {
+    id: 'template-backend-go',
+    title: 'Senior Backend Engineer (Go & PostgreSQL)',
+    company: 'FinTech Nusantara',
+    workMode: 'Hybrid',
+    rawJd:
+      'Membangun layanan pembayaran berthroughput tinggi dengan Go, PostgreSQL, Redis, Docker, REST API, serta sistem observabilitas dan pengujian otomatis.',
+  },
+  {
+    id: 'template-fullstack-ts',
+    title: 'Full-Stack TypeScript Engineer',
+    company: 'SaaS Produktivitas',
+    workMode: 'Remote',
+    rawJd:
+      'Mengembangkan aplikasi web modern menggunakan TypeScript, React, Tailwind CSS, Node.js, dan arsitektur database relasional SQLite/PostgreSQL secara end-to-end.',
+  },
+  {
+    id: 'template-sre-k8s',
+    title: 'Site Reliability Engineer (Kubernetes & CI/CD)',
+    company: 'Cloud Platform ID',
+    workMode: 'Remote',
+    rawJd:
+      'Mengelola infrastruktur cloud Linux, Kubernetes, Terraform, GitHub Actions CI/CD, Prometheus monitoring, serta penguatan keamanan sistem produksi.',
+  },
+];
+
 export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }: AiAgentStudioViewProps) {
   const { profile } = useCandidateProfile();
   const { cvs } = useCVArtifacts();
@@ -45,7 +72,6 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
   const [activeStep, setActiveStep] = useState<1 | 2 | 3 | 4>(1);
 
   // Data States
-  const [rawJobs, setRawJobs] = useState<RawJobInput[]>([]);
   const [bulkTextInput, setBulkTextInput] = useState('');
   const [rankedResults, setRankedResults] = useState<RankedJobLead[]>([]);
   const [selectedJob, setSelectedJob] = useState<RankedJobLead | null>(null);
@@ -66,33 +92,44 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
   // Step 1: Run Async Batch Ranker with Prompt Injection Sanitization
   const handleRunBatchRank = async () => {
     if (isProcessing) return;
+    if (!bulkTextInput.trim()) {
+      setSanitizationNotice(
+        'Masukkan minimal satu deskripsi lowongan (>20 karakter) atau klik "Muat 3 Contoh Template JD" terlebih dahulu.'
+      );
+      return;
+    }
+
     setIsProcessing(true);
     setSanitizationNotice(null);
     try {
-      let jobsToRank = [...rawJobs];
-      if (bulkTextInput.trim()) {
-        const inspected = inspectAndSanitizeAiInput(bulkTextInput);
-        if (inspected.modified) {
-          setSanitizationNotice(
-            `Konten mencurigakan otomatis disaring sebelum diproses agen AI (${inspected.removedSignals.join(', ')}).`
-          );
-        }
-        const sections = inspected.clean.split(/---|\n{3,}/).filter((s) => s.trim().length > 20);
-        if (sections.length > 0) {
-          jobsToRank = sections.map((sec, i) => ({
-            id: `custom-${i}`,
-            title: sec.split('\n')[0].replace(/^#+|\*+/g, '').trim() || `Lowongan ${i + 1}`,
-            company: 'Perusahaan Terverifikasi',
-            workMode: /remote/i.test(sec) ? 'Remote' : /hybrid/i.test(sec) ? 'Hybrid' : 'On-site',
-            rawJd: sec.trim(),
-          }));
-        }
+      const inspected = inspectAndSanitizeAiInput(bulkTextInput);
+      if (inspected.modified) {
+        setSanitizationNotice(
+          `Konten mencurigakan otomatis disaring sebelum diproses agen AI (${inspected.removedSignals.join(', ')}).`
+        );
       }
+      const sections = inspected.clean.split(/---|\n{3,}/).filter((s) => s.trim().length > 20);
+      if (sections.length === 0) {
+        setSanitizationNotice(
+          'Deskripsi lowongan terlalu singkat. Masukkan minimal satu deskripsi pekerjaan yang lengkap (>20 karakter).'
+        );
+        return;
+      }
+
+      const jobsToRank: RawJobInput[] = sections.map((sec, i) => ({
+        id: `custom-${i}`,
+        title: sec.split('\n')[0].replace(/^#+|\*+/g, '').trim() || `Lowongan ${i + 1}`,
+        company: 'Perusahaan Terverifikasi',
+        workMode: /remote/i.test(sec) ? 'Remote' : /hybrid/i.test(sec) ? 'Hybrid' : 'On-site',
+        rawJd: sec.trim(),
+      }));
 
       const results = await rankJobBatchAsync(jobsToRank, profile);
       setRankedResults(results);
       setSelectedJob(results[0] || null);
-      setActiveStep(2);
+      if (results.length > 0) {
+        setActiveStep(2);
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -255,9 +292,13 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
               <button
                 type="button"
                 className="secondary compact-btn"
-                onClick={() => setBulkTextInput(rawJobs.map(j => `# ${j.title} @ ${j.company}\n${j.rawJd}`).join('\n\n---\n\n'))}
+                onClick={() =>
+                  setBulkTextInput(
+                    STARTER_JOB_TEMPLATES.map((j) => `# ${j.title} @ ${j.company}\n${j.rawJd}`).join('\n\n---\n\n')
+                  )
+                }
               >
-                Muat 3 Sampel Lowongan IT
+                Muat 3 Contoh Template JD
               </button>
 
               <button
@@ -283,10 +324,24 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
       {/* STEP 2: Batch Fit Ranking (/rank) */}
       {activeStep === 2 && (
         <div className="studio-content-panel">
-          <div className="panel-title">
-            <h2>2. Peringkat Kelayakan Lowongan (/rank)</h2>
-            <p>Dievaluasi berdasarkan kecocokan tech stack, ekuivalensi keahlian, dan eliminasi dealbreaker.</p>
+          <div className="panel-title flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2>2. Peringkat Kelayakan Lowongan (/rank)</h2>
+              <p>Dievaluasi berdasarkan kecocokan tech stack, ekuivalensi keahlian, dan eliminasi dealbreaker.</p>
+            </div>
+            <button type="button" className="secondary compact-btn" onClick={() => setActiveStep(1)}>
+              Kembali ke Langkah 1
+            </button>
           </div>
+
+          {rankedResults.length === 0 ? (
+            <div className="studio-card text-center py-8 space-y-3">
+              <p className="text-sm text-zinc-500">Belum ada lowongan yang dianalisis pada sesi ini.</p>
+              <button type="button" className="primary compact-btn" onClick={() => setActiveStep(1)}>
+                Kembali ke Batch Input
+              </button>
+            </div>
+          ) : null}
 
           <div className="ranked-cards-grid">
             {rankedResults.map((lead, idx) => {

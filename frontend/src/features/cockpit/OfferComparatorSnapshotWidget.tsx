@@ -3,6 +3,7 @@ import { Banknote, ArrowRight, Zap } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/ui/card';
 import type { Application } from '../../lib/pb-types';
 import { calculateTHP, type OfferPackage } from '../../lib/thp-calculator';
+import { getEffectiveMaxSalary } from '../../lib/utils';
 
 interface OfferComparatorSnapshotWidgetProps {
   applications: Application[];
@@ -29,8 +30,8 @@ export const OfferComparatorSnapshotWidget: React.FC<OfferComparatorSnapshotWidg
   const benchmarkApp = useMemo(() => {
     if (offerApps.length > 0) return null;
     return [...applications]
-      .filter((a) => a.salaryMax && a.salaryMax > 0)
-      .sort((a, b) => (b.salaryMax || 0) - (a.salaryMax || 0))[0] || null;
+      .filter((a) => getEffectiveMaxSalary(a) > 0)
+      .sort((a, b) => getEffectiveMaxSalary(b) - getEffectiveMaxSalary(a))[0] || null;
   }, [applications, offerApps]);
 
   const offerPackages: Array<{ app: Application; thp: ReturnType<typeof calculateTHP> }> = useMemo(() => {

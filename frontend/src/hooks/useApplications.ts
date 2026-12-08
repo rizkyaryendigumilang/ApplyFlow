@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Application, ApplicationDraft, Status } from '../lib/pb-types';
-import { offline, pb } from '../lib/pocketbase';
+import { getActiveUserId, offline, pb } from '../lib/pocketbase';
+import { readScopedJson, writeScopedJson } from '../lib/storage-scope';
 import {
   applyRealtimeApplicationEvent,
   fetchAllApplicationsSequentially,
@@ -19,23 +20,17 @@ const clean = (value: string) => value.trim().slice(0, 160);
 export const OFFLINE_APPLICATIONS_STORAGE_KEY = 'career_crm_mock_applications';
 
 function getInitialOfflineApplications(): Application[] {
-  try {
-    const saved = localStorage.getItem(OFFLINE_APPLICATIONS_STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch (_) {}
-  return [...offline.applications];
+  const parsed = readScopedJson<Application[]>(OFFLINE_APPLICATIONS_STORAGE_KEY, [...offline.applications], undefined, null);
+  return Array.isArray(parsed) ? parsed : [...offline.applications];
 }
 
 export function useApplications() {
+  const userId = getActiveUserId();
   const [applications, setApplications] = useState<Application[]>(() => {
-    return pb.authStore.isValid ? [] : getInitialOfflineApplications();
+    return userId ? [] : getInitialOfflineApplications();
   });
-  const [loading, setLoading] = useState(pb.authStore.isValid);
+  const [loading, setLoading] = useState(Boolean(userId));
   const [error, setError] = useState('');
-  const userId = pb.authStore.model?.id;
 
   useEffect(() => {
     if (!userId) {
@@ -48,6 +43,7 @@ export function useApplications() {
 
     let cancelled = false;
     let unsubscribe: (() => Promise<void>) | null = null;
+    setApplications([]);
     setLoading(true);
     setError('');
 
@@ -98,7 +94,7 @@ export function useApplications() {
     const nextList = applications.map((x) => (x.id === id ? { ...x, status } : x));
     setApplications(nextList);
     if (!userId) {
-      localStorage.setItem(OFFLINE_APPLICATIONS_STORAGE_KEY, JSON.stringify(nextList));
+      writeScopedJson(OFFLINE_APPLICATIONS_STORAGE_KEY, nextList, undefined, null);
       return;
     }
     try {
@@ -117,7 +113,7 @@ export function useApplications() {
     const nextList = applications.map((x) => (x.id === id ? { ...x, ...patch } : x));
     setApplications(nextList);
     if (!userId) {
-      localStorage.setItem(OFFLINE_APPLICATIONS_STORAGE_KEY, JSON.stringify(nextList));
+      writeScopedJson(OFFLINE_APPLICATIONS_STORAGE_KEY, nextList, undefined, null);
       return (nextList.find((x) => x.id === id) || { ...patch, id }) as Application;
     }
     try {
@@ -144,7 +140,7 @@ export function useApplications() {
       };
       const nextList = [local, ...applications];
       setApplications(nextList);
-      localStorage.setItem(OFFLINE_APPLICATIONS_STORAGE_KEY, JSON.stringify(nextList));
+      writeScopedJson(OFFLINE_APPLICATIONS_STORAGE_KEY, nextList, undefined, null);
       return local;
     }
     const created = await pb.collection<Application>('applications').create(draft);
@@ -159,7 +155,7 @@ export function useApplications() {
     setApplications(nextList);
 
     if (!userId) {
-      localStorage.setItem(OFFLINE_APPLICATIONS_STORAGE_KEY, JSON.stringify(nextList));
+      writeScopedJson(OFFLINE_APPLICATIONS_STORAGE_KEY, nextList, undefined, null);
       return;
     }
 

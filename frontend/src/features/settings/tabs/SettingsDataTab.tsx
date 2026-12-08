@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { CheckCircle2, Download, RotateCcw, Upload } from 'lucide-react';
+import { isOfflineMode } from '../../../lib/pocketbase';
 import type { Application, CandidateProfile, CVArtifact, Interview } from '../../../lib/pb-types';
 import type { CRMPreferences } from '../../../hooks/usePreferences';
 import {
@@ -388,7 +389,7 @@ export function SettingsDataTab({
           </div>
           <div className="stat-pill">
             <span>Database Mode</span>
-            <b>PocketBase SQLite (WAL)</b>
+            <b>{isOfflineMode() ? 'Mode Lokal Browser (Offline)' : 'PocketBase SQLite (WAL)'}</b>
           </div>
         </div>
       </div>

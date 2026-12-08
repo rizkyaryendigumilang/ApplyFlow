@@ -3,7 +3,8 @@ import type { Application, ApplicationDraft, CVArtifact, Interview, JobLead } fr
 import type { Module } from '../../lib/navigation';
 import type { AppFollowUpItem, AppMetricTuple } from '../../hooks/useAppStats';
 import type { EvaluatorPrefillPayload, PromotedLeadPayload } from '../../hooks/useAppModals';
-import { OFFLINE_APPLICATIONS_STORAGE_KEY } from '../../hooks/useApplications';
+import { getActiveScopeId } from '../../lib/pocketbase';
+import { clearLegacyGlobalCache, clearScopedCache } from '../../lib/storage-scope';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { JobSeekerCockpitView } from '../../features/cockpit/JobSeekerCockpitView';
 import { PipelineWorkspaceView } from '../../features/pipeline/PipelineWorkspaceView';
@@ -256,7 +257,8 @@ export function AppRouter({
             interviews={interviews}
             onImportApplications={importBatch}
             onResetToSeed={() => {
-              localStorage.removeItem(OFFLINE_APPLICATIONS_STORAGE_KEY);
+              clearScopedCache(getActiveScopeId());
+              clearLegacyGlobalCache();
               location.reload();
             }}
             onNavigateTab={(tab) => onNavigate(tab as Module)}

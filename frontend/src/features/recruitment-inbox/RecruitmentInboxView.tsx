@@ -180,7 +180,7 @@ export function RecruitmentInboxView({
       )}
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-zinc-200/90 dark:border-zinc-800 pb-2.5 overflow-x-auto">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200/90 dark:border-zinc-800 pb-2.5">
         {(['all', 'matched', 'needs_review', 'auto_created', 'unmatched'] as const).map((tab) => {
           const count = tab === 'all'
             ? notifications.length

@@ -1,7 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Printer } from 'lucide-react';
-import { isOfflineMode, pb } from '../../../lib/pocketbase';
+import { getActiveUserId, isOfflineMode, pb } from '../../../lib/pocketbase';
+import { scopedStorageKey } from '../../../lib/storage-scope';
 import type { CandidateProfile } from '../../../lib/pb-types';
+
+const AVATAR_PREVIEW_BASE_KEY = 'applyflow_avatar_preview';
 
 interface SettingsAccountTabProps {
   profile: CandidateProfile;
@@ -26,19 +29,93 @@ export function SettingsAccountTab({
   const [accountPhone, setAccountPhone] = useState(profile.phone || '');
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [passwordMsg, setPasswordMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
+  const [avatarUrl, setAvatarUrl] = useState<string>(() => {
+    if (pb.authStore.isValid && pb.authStore.model?.avatar) {
+      try {
+        return pb.files.getUrl(pb.authStore.model, String(pb.authStore.model.avatar));
+      } catch {
+        // fallback below
+      }
+    }
+    try {
+      return localStorage.getItem(scopedStorageKey(AVATAR_PREVIEW_BASE_KEY, getActiveUserId())) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [avatarMsg, setAvatarMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (profile.headline) setAccountHeadline(profile.headline);
     if (profile.phone) setAccountPhone(profile.phone);
   }, [profile.headline, profile.phone]);
 
+  const handleAvatarFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setAvatarMsg(null);
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      setAvatarMsg({ type: 'err', text: 'Format harus JPG, PNG, atau WebP.' });
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setAvatarMsg({ type: 'err', text: 'Ukuran foto maksimal 2MB.' });
+      return;
+    }
+
+    setIsUploadingAvatar(true);
+    try {
+      const uid = getActiveUserId();
+      if (!isOfflineMode() && uid) {
+        const formData = new FormData();
+        formData.append('avatar', file);
+        const updated = await pb.collection('users').update(uid, formData);
+        const remoteUrl = updated.avatar ? pb.files.getUrl(updated, String(updated.avatar)) : '';
+        if (remoteUrl) setAvatarUrl(remoteUrl);
+        setAvatarMsg({ type: 'ok', text: 'Foto profil berhasil diunggah ke akun Cloud Anda.' });
+      } else {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+          reader.readAsDataURL(file);
+        });
+        setAvatarUrl(dataUrl);
+        try {
+          localStorage.setItem(scopedStorageKey(AVATAR_PREVIEW_BASE_KEY, null), dataUrl);
+        } catch {
+          // ignore storage quota overflow
+        }
+        setAvatarMsg({ type: 'ok', text: 'Avatar lokal diperbarui di browser.' });
+      }
+    } catch (err: unknown) {
+      setAvatarMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal memperbarui avatar.',
+      });
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
   const handlePasswordChange = async (e: FormEvent) => {
     e.preventDefault();
-    if (!newPassword || newPassword.length < 8) {
-      setPasswordMsg({ type: 'err', text: 'Password baru minimal 8 karakter.' });
+    setPasswordMsg(null);
+    if (!newPassword || newPassword.length < 10) {
+      setPasswordMsg({ type: 'err', text: 'Password baru minimal 10 karakter.' });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordMsg({ type: 'err', text: 'Konfirmasi password baru tidak cocok.' });
       return;
     }
     if (isOfflineMode()) {
@@ -48,16 +125,25 @@ export function SettingsAccountTab({
       });
       return;
     }
+    if (!oldPassword) {
+      setPasswordMsg({
+        type: 'err',
+        text: 'Masukkan password lama saat ini (atau gunakan Lupa Kata Sandi untuk akun OAuth).',
+      });
+      return;
+    }
     try {
       if (pb.authStore.model?.id) {
         await pb.collection('users').update(pb.authStore.model.id, {
           oldPassword,
           password: newPassword,
-          passwordConfirm: newPassword,
+          passwordConfirm: confirmNewPassword,
         });
-        setPasswordMsg({ type: 'ok', text: 'Password berhasil diubah di database.' });
+        await pb.collection('users').authWithPassword(accountEmail, newPassword);
+        setPasswordMsg({ type: 'ok', text: 'Password berhasil diubah dan sesi diperbarui.' });
         setOldPassword('');
         setNewPassword('');
+        setConfirmNewPassword('');
       }
     } catch (err: unknown) {
       setPasswordMsg({
@@ -70,19 +156,44 @@ export function SettingsAccountTab({
   return (
     <div className="settings-panel">
       <div className="panel-title">
-        <h2>Account & Profile</h2>
+        <h2>Account &amp; Profile</h2>
         <p>Identitas akun pengguna, kontak profesional, dan kredensial keamanan.</p>
       </div>
 
       <div className="settings-card">
         <h3>Informasi Profil</h3>
         <div className="profile-hero">
-          <div className="profile-avatar-large">{userInitials}</div>
+          <div className="profile-avatar-large overflow-hidden">
+            {avatarUrl ? (
+              <img
+                src={avatarUrl}
+                alt={accountName || 'Avatar'}
+                className="w-full h-full object-cover rounded-full"
+              />
+            ) : (
+              userInitials
+            )}
+          </div>
           <div>
-            <button type="button" className="secondary compact-btn">
-              Ubah Avatar
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="hidden"
+              onChange={(e) => void handleAvatarFileChange(e)}
+            />
+            <button
+              type="button"
+              className="secondary compact-btn"
+              disabled={isUploadingAvatar}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {isUploadingAvatar ? 'Mengunggah...' : 'Ubah Avatar'}
             </button>
             <p className="micro-note">Format JPG, PNG, atau WebP. Maks 2MB.</p>
+            {avatarMsg && (
+              <div className={`feedback-banner ${avatarMsg.type} mt-2`}>{avatarMsg.text}</div>
+            )}
           </div>
         </div>
 
@@ -92,7 +203,16 @@ export function SettingsAccountTab({
             <input
               value={accountName}
               onChange={(e) => setAccountName(e.target.value)}
-              onBlur={() => saveProfile({ fullName: accountName })}
+              onBlur={() => {
+                void saveProfile({ fullName: accountName });
+                const uid = getActiveUserId();
+                if (!isOfflineMode() && uid && accountName.trim()) {
+                  void pb
+                    .collection('users')
+                    .update(uid, { displayName: accountName.trim(), name: accountName.trim() })
+                    .catch(() => {});
+                }
+              }}
               placeholder="e.g. Rizky Aryendi Gumilang"
             />
           </label>
@@ -159,7 +279,7 @@ export function SettingsAccountTab({
       </div>
 
       <div className="settings-card">
-        <h3>Keamanan & Ubah Password</h3>
+        <h3>Keamanan &amp; Ubah Password</h3>
         <form onSubmit={handlePasswordChange}>
           <div className="form-grid-2">
             <label>
@@ -179,10 +299,21 @@ export function SettingsAccountTab({
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimal 8 karakter"
+                placeholder="Minimal 10 karakter"
               />
             </label>
           </div>
+
+          <label>
+            Konfirmasi Password Baru
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmNewPassword}
+              onChange={(e) => setConfirmNewPassword(e.target.value)}
+              placeholder="Ulangi password baru"
+            />
+          </label>
 
           {passwordMsg && <div className={`feedback-banner ${passwordMsg.type}`}>{passwordMsg.text}</div>}
 

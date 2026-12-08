@@ -115,5 +115,19 @@ describe('Production Readiness Hardening Suite', () => {
     assert.equal(mobileWf.includes('@v4'), false, 'mobile workflow should not use deprecated Node 20 @v4 actions');
     assert.equal(webWf.includes('@v4'), false, 'web workflow should not use deprecated Node 20 @v4 actions');
     assert.ok(mobileWf.includes('softprops/action-gh-release@v3'));
+    assert.ok(mobileWf.includes('capacitor.plugins.json'));
+    assert.ok(mobileWf.includes('CapacitorBrowser'));
+
+    const manifest = read('android/app/src/main/AndroidManifest.xml');
+    assert.ok(manifest.includes('android.intent.action.VIEW'));
+    assert.ok(manifest.includes('com.applyflow.app'));
+
+    const infoPlist = read('ios/App/App/Info.plist');
+    assert.ok(infoPlist.includes('CFBundleURLSchemes'));
+    assert.ok(infoPlist.includes('com.applyflow.app'));
+
+    const fePkg = JSON.parse(read('frontend/package.json')) as { dependencies?: Record<string, string> };
+    assert.ok(fePkg.dependencies?.['@capacitor/app']);
+    assert.ok(fePkg.dependencies?.['@capacitor/browser']);
   });
 });

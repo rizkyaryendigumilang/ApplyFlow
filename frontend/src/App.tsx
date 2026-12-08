@@ -65,57 +65,59 @@ function App() {
   );
 
   return (
-    <AppShell
-      currentModule={modals.module}
-      onNavigate={modals.navigateTo}
-      counts={stats.sidebarCounts}
-      isSidebarCollapsed={modals.isSidebarCollapsed}
-      onToggleCollapse={modals.toggleSidebarCollapse}
-      isMobileSidebarOpen={modals.isMobileSidebarOpen}
-      onOpenMobileSidebar={() => modals.setIsMobileSidebarOpen(true)}
-      onCloseMobileSidebar={() => modals.setIsMobileSidebarOpen(false)}
-      view={modals.view}
-      onViewChange={modals.setView}
-      query={modals.query}
-      onQueryChange={modals.setQuery}
-      searchInputRef={modals.searchInputRef}
-      onOpenAddModal={() => modals.setShowAdd(true)}
-      onOpenSearch={() => modals.setIsGlobalSearchOpen(true)}
-      onOpenOnboarding={() => modals.setIsOnboardingOpen(true)}
-      onOpenNotifications={() => modals.setIsNotificationOpen(true)}
-      onOpenShortcuts={() => modals.setIsShortcutsOpen(true)}
-      canInstallPWA={canInstall}
-      onInstallPWA={promptInstall}
-      unreadAlertsCount={stats.unreadAlertsCount}
-      loading={loading}
-    >
-      <AppRouter
-        module={modals.module}
-        applications={applications}
-        filtered={stats.filtered}
-        cvs={cvs}
-        interviews={interviews}
-        jobLeads={jobLeads}
-        metrics={stats.metrics}
-        followups={stats.followups}
-        loading={loading}
-        hasDataError={Boolean(error || cvError || interviewError)}
-        view={modals.view}
-        query={modals.query}
-        promotedLead={modals.promotedLead}
-        evaluatorPrefill={modals.evaluatorPrefill}
-        onResetQuery={() => modals.setQuery('')}
+    <>
+      <AppShell
+        currentModule={modals.module}
         onNavigate={modals.navigateTo}
-        onSelectApplication={modals.openDrawer}
+        counts={stats.sidebarCounts}
+        isSidebarCollapsed={modals.isSidebarCollapsed}
+        onToggleCollapse={modals.toggleSidebarCollapse}
+        isMobileSidebarOpen={modals.isMobileSidebarOpen}
+        onOpenMobileSidebar={() => modals.setIsMobileSidebarOpen(true)}
+        onCloseMobileSidebar={() => modals.setIsMobileSidebarOpen(false)}
+        view={modals.view}
+        onViewChange={modals.setView}
+        query={modals.query}
+        onQueryChange={modals.setQuery}
+        searchInputRef={modals.searchInputRef}
         onOpenAddModal={() => modals.setShowAdd(true)}
-        onOpenFollowUp={modals.setFollowUpApp}
-        onOpenAtsResume={() => modals.setIsAtsResumeOpen(true)}
-        onOpenStarCoach={(company, position) => modals.setStarCoachParams({ company, position })}
-        onAddApplication={add}
-        onAddInterview={addInterview}
-        onSetPromotedLead={modals.setPromotedLead}
-        onSetEvaluatorPrefill={modals.setEvaluatorPrefill}
-      />
+        onOpenSearch={() => modals.setIsGlobalSearchOpen(true)}
+        onOpenOnboarding={() => modals.setIsOnboardingOpen(true)}
+        onOpenNotifications={() => modals.setIsNotificationOpen(true)}
+        onOpenShortcuts={() => modals.setIsShortcutsOpen(true)}
+        canInstallPWA={canInstall}
+        onInstallPWA={promptInstall}
+        unreadAlertsCount={stats.unreadAlertsCount}
+        loading={loading}
+      >
+        <AppRouter
+          module={modals.module}
+          applications={applications}
+          filtered={stats.filtered}
+          cvs={cvs}
+          interviews={interviews}
+          jobLeads={jobLeads}
+          metrics={stats.metrics}
+          followups={stats.followups}
+          loading={loading}
+          hasDataError={Boolean(error || cvError || interviewError)}
+          view={modals.view}
+          query={modals.query}
+          promotedLead={modals.promotedLead}
+          evaluatorPrefill={modals.evaluatorPrefill}
+          onResetQuery={() => modals.setQuery('')}
+          onNavigate={modals.navigateTo}
+          onSelectApplication={modals.openDrawer}
+          onOpenAddModal={() => modals.setShowAdd(true)}
+          onOpenFollowUp={modals.setFollowUpApp}
+          onOpenAtsResume={() => modals.setIsAtsResumeOpen(true)}
+          onOpenStarCoach={(company, position) => modals.setStarCoachParams({ company, position })}
+          onAddApplication={add}
+          onAddInterview={addInterview}
+          onSetPromotedLead={modals.setPromotedLead}
+          onSetEvaluatorPrefill={modals.setEvaluatorPrefill}
+        />
+      </AppShell>
 
       {activeDrawer && (
         <ApplicationDrawer
@@ -214,7 +216,7 @@ function App() {
         isOpen={modals.isShortcutsOpen}
         onClose={() => modals.setIsShortcutsOpen(false)}
       />
-    </AppShell>
+    </>
   );
 }
 

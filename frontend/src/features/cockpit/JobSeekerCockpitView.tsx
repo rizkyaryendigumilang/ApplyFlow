@@ -19,6 +19,7 @@ import {
 import type { Application, Interview, JobLead } from '../../lib/pb-types';
 import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { useI18n } from '../../lib/i18n';
+import { isOfflineMode } from '../../lib/pocketbase';
 import { DailyAttentionRadar } from './DailyAttentionRadar';
 import { FunnelMomentumWidget } from './FunnelMomentumWidget';
 import { PriorityActionList } from './PriorityActionList';
@@ -160,13 +161,30 @@ export const JobSeekerCockpitView: React.FC<JobSeekerCockpitViewProps> = ({
               {t('cockpit.eyebrow')}
             </span>
             <span className="text-zinc-300 dark:text-zinc-700">·</span>
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full font-mono">
-              <span className="bencho-live-dot">
-                <span className="ping bg-emerald-400" />
-                <span className="core bg-emerald-500" />
-              </span>
-              {isId ? 'Sinkronisasi Aktif' : 'Live Sync'}
-            </span>
+            {(() => {
+              const offline = isOfflineMode();
+              return (
+                <span
+                  className={
+                    offline
+                      ? 'inline-flex items-center gap-1.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 px-2.5 py-0.5 rounded-full font-mono'
+                      : 'inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full font-mono'
+                  }
+                >
+                  <span className="bencho-live-dot">
+                    <span className={offline ? 'ping bg-amber-400' : 'ping bg-emerald-400'} />
+                    <span className={offline ? 'core bg-amber-500' : 'core bg-emerald-500'} />
+                  </span>
+                  {offline
+                    ? isId
+                      ? 'Mode Lokal (Offline)'
+                      : 'Local Mode (Offline)'
+                    : isId
+                      ? 'Sinkronisasi Aktif'
+                      : 'Live Sync'}
+                </span>
+              );
+            })()}
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-zinc-950 dark:text-zinc-50 tracking-tight leading-tight">
             {t('cockpit.welcome', { name: candidateName })}

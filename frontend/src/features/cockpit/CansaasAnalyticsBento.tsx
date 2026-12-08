@@ -64,26 +64,31 @@ export const CansaasAnalyticsBento: React.FC<CansaasAnalyticsBentoProps> = ({
   const [hoveredBar, setHoveredBar] = useState<number | null>(null);
 
   // 2. Data calculation for Work Status Donut Chart (real data only)
+  const wishlistCount = applications.filter((a) => a.status === 'Wishlist').length;
   const appliedCount = applications.filter((a) => a.status === 'Applied').length;
+  const viewedOrScreeningCount = applications.filter(
+    (a) => a.status === 'Viewed' || a.status === 'Screening'
+  ).length;
   const interviewCount = applications.filter((a) => a.status === 'Interview').length;
-  const screeningCount = applications.filter((a) => a.status === 'Screening').length;
   const offerCount = applications.filter((a) => a.status === 'Offer').length;
-  const donutTotal = appliedCount + interviewCount + screeningCount + offerCount;
+  const donutTotal = wishlistCount + appliedCount + viewedOrScreeningCount + interviewCount + offerCount;
 
   // SVG Donut calculation
   const radius = 42;
   const circumference = 2 * Math.PI * radius; // ~263.89
 
   const stageLabels: Record<string, string> = {
+    Wishlist: 'Wishlist',
     Applied: locale === 'id' ? 'Terkirim' : 'Applied',
+    Screening: locale === 'id' ? 'Dilihat / Skrining' : 'Viewed / Screening',
     Interview: locale === 'id' ? 'Wawancara' : 'Interview',
-    Screening: locale === 'id' ? 'Skrining' : 'Screening',
     Offer: locale === 'id' ? 'Penawaran' : 'Offer',
   };
 
   const segments = [
+    { name: stageLabels.Wishlist, count: wishlistCount, color: '#a1a1aa' },
     { name: stageLabels.Applied, count: appliedCount, color: '#52525b' },
-    { name: stageLabels.Screening, count: screeningCount, color: '#0d9488' },
+    { name: stageLabels.Screening, count: viewedOrScreeningCount, color: '#0d9488' },
     { name: stageLabels.Interview, count: interviewCount, color: '#f59e0b' },
     { name: stageLabels.Offer, count: offerCount, color: '#10b981' },
   ];
@@ -226,7 +231,10 @@ export const CansaasAnalyticsBento: React.FC<CansaasAnalyticsBentoProps> = ({
           <span className="text-zinc-500 dark:text-zinc-400 text-[11px]">
             {locale === 'id' ? 'Target fokus utama: ' : 'Primary focus target: '}
             <strong className="text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
-              {priorityLabels.High} ({highCount})
+              {(() => {
+                const topFocus = priorityData.find((item) => item.count > 0) ?? priorityData[1];
+                return `${topFocus.label} (${topFocus.count})`;
+              })()}
             </strong>
           </span>
           <button

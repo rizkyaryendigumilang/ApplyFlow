@@ -107,14 +107,14 @@ export function buildJobstreetSearchUrl(
   location = 'Jakarta',
   workMode?: string
 ): string {
-  const cleanQuery = encodeURIComponent(
-    query.trim().toLowerCase().replace(/\s+/g, '-')
-  );
+  const normalizedQuery = query.trim().toLowerCase().replace(/\s+/g, '-');
   const cleanLoc = encodeURIComponent(
-    location.trim().toLowerCase().replace(/\s+/g, '-')
+    (location.trim() || 'indonesia').toLowerCase().replace(/\s+/g, '-')
   );
 
-  let url = `https://id.jobstreet.com/id/job-search/${cleanQuery}-jobs/in-${cleanLoc}`;
+  const url = normalizedQuery
+    ? `https://id.jobstreet.com/id/job-search/${encodeURIComponent(normalizedQuery)}-jobs/in-${cleanLoc}`
+    : `https://id.jobstreet.com/id/jobs/in-${cleanLoc}`;
   const params = new URLSearchParams();
 
   if (workMode && workMode.toLowerCase() === 'remote') {
@@ -134,8 +134,12 @@ export function buildLinkedInSearchUrl(
   workMode?: string
 ): string {
   const params = new URLSearchParams();
-  params.set('keywords', query.trim());
-  params.set('location', location.trim());
+  if (query.trim()) {
+    params.set('keywords', query.trim());
+  }
+  if (location.trim()) {
+    params.set('location', location.trim());
+  }
 
   if (workMode && workMode.toLowerCase() === 'remote') {
     params.set('f_WT', '2'); // 2 = Remote on LinkedIn
@@ -143,7 +147,8 @@ export function buildLinkedInSearchUrl(
     params.set('f_WT', '3'); // 3 = Hybrid on LinkedIn
   }
 
-  return `https://www.linkedin.com/jobs/search/?${params.toString()}`;
+  const qs = params.toString();
+  return qs ? `https://www.linkedin.com/jobs/search/?${qs}` : 'https://www.linkedin.com/jobs/search/';
 }
 
 /**
@@ -154,7 +159,9 @@ export function buildGlintsSearchUrl(
   location = 'Indonesia'
 ): string {
   const params = new URLSearchParams();
-  params.set('keyword', query.trim());
+  if (query.trim()) {
+    params.set('keyword', query.trim());
+  }
   params.set('country', 'ID');
   if (location && location.toLowerCase() !== 'indonesia') {
     params.set('locationName', location.trim());
@@ -182,8 +189,10 @@ export function buildCustomPlatformSearchUrl(
     return buildGlintsSearchUrl(query, location);
   }
 
-  const encodedQuery = encodeURIComponent(query.trim());
-  const encodedLocation = encodeURIComponent(location.trim());
+  const trimmedQuery = query.trim();
+  const trimmedLocation = location.trim();
+  const encodedQuery = encodeURIComponent(trimmedQuery);
+  const encodedLocation = encodeURIComponent(trimmedLocation);
   let url = preset.urlTemplate.trim();
 
   if (url.includes('{query}') || url.includes('{location}')) {
@@ -194,16 +203,21 @@ export function buildCustomPlatformSearchUrl(
 
   try {
     const parsed = new URL(url);
-    if (query.trim()) {
-      parsed.searchParams.set('q', query.trim());
+    if (trimmedQuery) {
+      parsed.searchParams.set('q', trimmedQuery);
     }
-    if (location && location.trim() !== 'Indonesia') {
-      parsed.searchParams.set('location', location.trim());
+    if (trimmedLocation && trimmedLocation !== 'Indonesia') {
+      parsed.searchParams.set('location', trimmedLocation);
     }
     return parsed.toString();
   } catch {
+    const fallbackParams = new URLSearchParams();
+    if (trimmedQuery) fallbackParams.set('q', trimmedQuery);
+    if (trimmedLocation && trimmedLocation !== 'Indonesia') fallbackParams.set('location', trimmedLocation);
+    const qs = fallbackParams.toString();
+    if (!qs) return url;
     const sep = url.includes('?') ? '&' : '?';
-    return `${url}${sep}q=${encodedQuery}&location=${encodedLocation}`;
+    return `${url}${sep}${qs}`;
   }
 }
 

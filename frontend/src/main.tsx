@@ -1,12 +1,13 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { Capacitor } from '@capacitor/core';
 import './styles.css';
 import App from './App';
 import { AuthGate } from './components/AuthGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
-// Register PWA Service Worker only in production; clear dev SW caches so live reloads stay fresh
-if ('serviceWorker' in navigator) {
+// Register PWA Service Worker only on non-native web production builds
+if ('serviceWorker' in navigator && !Capacitor.isNativePlatform()) {
   window.addEventListener('load', () => {
     if (import.meta.env.PROD) {
       const baseUrl = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');

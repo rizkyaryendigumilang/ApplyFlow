@@ -1,32 +1,29 @@
 import { useEffect, useState, useCallback } from 'react';
 import { seedInterviews } from '../lib/seed-data';
-import { pb, isOfflineMode } from '../lib/pocketbase';
+import { pb, isOfflineMode, getActiveUserId } from '../lib/pocketbase';
+import { readScopedJson, writeScopedJson } from '../lib/storage-scope';
 import type { Interview } from '../lib/pb-types';
 
 const STORAGE_KEY = 'career_crm_interviews';
 
-function getInitialInterviews(): Interview[] {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch (_) {}
-  return [...seedInterviews];
+function getScopedInterviews(userId?: string | null): Interview[] {
+  const fallback = userId ? [] : [...seedInterviews];
+  const parsed = readScopedJson<Interview[]>(STORAGE_KEY, fallback, undefined, userId);
+  return Array.isArray(parsed) ? parsed : fallback;
 }
 
 export function useInterviews() {
+  const userId = getActiveUserId();
   const [interviews, setInterviews] = useState<Interview[]>(() => {
-    return pb.authStore.isValid ? [] : getInitialInterviews();
+    return getScopedInterviews(userId);
   });
-  const [loading, setLoading] = useState(pb.authStore.isValid);
+  const [loading, setLoading] = useState(Boolean(userId));
   const [error, setError] = useState('');
-  const userId = pb.authStore.model?.id;
 
   const fetchInterviews = useCallback(async () => {
-    if (isOfflineMode() || !pb.authStore.isValid) {
-      setInterviews(getInitialInterviews());
+    const activeUid = getActiveUserId();
+    if (isOfflineMode() || !activeUid) {
+      setInterviews(getScopedInterviews(null));
       setLoading(false);
       return;
     }
@@ -35,13 +32,13 @@ export function useInterviews() {
     try {
       const records = await pb.collection<Interview>('interviews').getFullList({
         sort: 'scheduledAt',
+        requestKey: null,
       });
       setInterviews(records);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      writeScopedJson(STORAGE_KEY, records, undefined, activeUid);
       setError('');
     } catch (cause) {
-      const local = getInitialInterviews();
-      setInterviews(local);
+      setInterviews(getScopedInterviews(activeUid));
       setError(cause instanceof Error ? cause.message : 'Could not load interviews');
     } finally {
       setLoading(false);
@@ -49,29 +46,31 @@ export function useInterviews() {
   }, []);
 
   useEffect(() => {
+    setInterviews(getScopedInterviews(userId));
     fetchInterviews();
   }, [userId, fetchInterviews]);
 
   const addInterview = async (data: Omit<Interview, 'id'>): Promise<Interview> => {
+    const activeUid = getActiveUserId();
     const tempId = `int-${Date.now()}`;
     const newInterview: Interview = {
       ...data,
       id: tempId,
-      owner: userId,
+      owner: activeUid || undefined,
     };
     const updated = [newInterview, ...interviews];
     setInterviews(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         const created = await pb.collection<Interview>('interviews').create<Interview>({
           ...data,
-          owner: userId,
+          owner: activeUid,
         });
         const synced = updated.map((i) => (i.id === tempId ? created : i));
         setInterviews(synced);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+        writeScopedJson(STORAGE_KEY, synced, undefined, activeUid);
         return created;
       } catch (cause) {
         console.warn('Saved interview to local cache (PocketBase offline):', cause);
@@ -81,16 +80,17 @@ export function useInterviews() {
   };
 
   const updateInterview = async (id: string, patch: Partial<Interview>): Promise<Interview> => {
+    const activeUid = getActiveUserId();
     const updated = interviews.map((i) => (i.id === id ? { ...i, ...patch } : i));
     setInterviews(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         const result = await pb.collection<Interview>('interviews').update<Interview>(id, patch);
         const synced = updated.map((i) => (i.id === id ? result : i));
         setInterviews(synced);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+        writeScopedJson(STORAGE_KEY, synced, undefined, activeUid);
         return result;
       } catch (cause) {
         console.warn('Updated interview in local cache:', cause);

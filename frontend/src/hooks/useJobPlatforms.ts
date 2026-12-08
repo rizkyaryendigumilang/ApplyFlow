@@ -3,7 +3,8 @@ import {
   DEFAULT_PLATFORM_PRESETS,
   type JobPlatformPreset,
 } from '../lib/job-scout-engine';
-import { isOfflineMode, pb } from '../lib/pocketbase';
+import { getActiveUserId, isOfflineMode, pb } from '../lib/pocketbase';
+import { scopedStorageKey } from '../lib/storage-scope';
 
 export const PLATFORMS_STORAGE_KEY = 'applyflow_custom_job_platforms';
 
@@ -15,27 +16,31 @@ function mergeWithRemoteCustom(localList: JobPlatformPreset[]): JobPlatformPrese
       ...(remoteCustom as JobPlatformPreset[]).filter((p) => p && p.isCustom && p.name && p.urlTemplate),
     ];
   }
-  return localList;
+  return pb.authStore.isValid ? DEFAULT_PLATFORM_PRESETS : localList;
 }
 
 export function loadStoredPlatforms(): JobPlatformPreset[] {
   if (typeof window === 'undefined') return DEFAULT_PLATFORM_PRESETS;
+  const uid = getActiveUserId();
+  if (uid) {
+    return mergeWithRemoteCustom(DEFAULT_PLATFORM_PRESETS);
+  }
   try {
-    const raw = localStorage.getItem(PLATFORMS_STORAGE_KEY);
+    const raw = localStorage.getItem(scopedStorageKey(PLATFORMS_STORAGE_KEY, null));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return mergeWithRemoteCustom(parsed);
+        return parsed;
       }
     }
   } catch {
     // fallback
   }
-  return mergeWithRemoteCustom(DEFAULT_PLATFORM_PRESETS);
+  return DEFAULT_PLATFORM_PRESETS;
 }
 
 function syncCustomPlatformsToPb(all: JobPlatformPreset[]) {
-  const userId = pb.authStore.model?.id;
+  const userId = getActiveUserId();
   if (!isOfflineMode() && pb.authStore.isValid && userId) {
     const customOnly = all.filter((p) => p.isCustom);
     void pb
@@ -46,12 +51,14 @@ function syncCustomPlatformsToPb(all: JobPlatformPreset[]) {
 }
 
 export function useJobPlatforms() {
+  const userId = getActiveUserId();
   const [platforms, setPlatforms] = useState<JobPlatformPreset[]>(loadStoredPlatforms);
 
   const savePlatforms = useCallback((next: JobPlatformPreset[]) => {
+    const uid = getActiveUserId();
     setPlatforms(next);
     try {
-      localStorage.setItem(PLATFORMS_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(scopedStorageKey(PLATFORMS_STORAGE_KEY, uid), JSON.stringify(next));
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('applyflow_platforms_changed'));
       }
@@ -84,10 +91,11 @@ export function useJobPlatforms() {
         isCustom: true,
       };
 
+      const uid = getActiveUserId();
       setPlatforms((prev) => {
         const next = [...prev, newPreset];
         try {
-          localStorage.setItem(PLATFORMS_STORAGE_KEY, JSON.stringify(next));
+          localStorage.setItem(scopedStorageKey(PLATFORMS_STORAGE_KEY, uid), JSON.stringify(next));
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('applyflow_platforms_changed'));
           }
@@ -102,10 +110,11 @@ export function useJobPlatforms() {
   );
 
   const removePlatform = useCallback((id: string) => {
+    const uid = getActiveUserId();
     setPlatforms((prev) => {
       const next = prev.filter((p) => p.id !== id || !p.isCustom);
       try {
-        localStorage.setItem(PLATFORMS_STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(scopedStorageKey(PLATFORMS_STORAGE_KEY, uid), JSON.stringify(next));
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('applyflow_platforms_changed'));
         }
@@ -122,8 +131,10 @@ export function useJobPlatforms() {
   }, [savePlatforms]);
 
   useEffect(() => {
+    setPlatforms(loadStoredPlatforms());
+    const expectedKey = scopedStorageKey(PLATFORMS_STORAGE_KEY, userId);
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === PLATFORMS_STORAGE_KEY) {
+      if (e.key === expectedKey) {
         setPlatforms(loadStoredPlatforms());
       }
     };
@@ -138,7 +149,7 @@ export function useJobPlatforms() {
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('applyflow_platforms_changed', handleCustom);
     };
-  }, []);
+  }, [userId]);
 
   return {
     platforms,

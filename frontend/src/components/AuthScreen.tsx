@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Eye,
@@ -11,18 +11,27 @@ import {
   ShieldCheck,
   UserRound,
   CheckCircle2,
-  RefreshCw,
-  Smartphone,
   Key,
   Sun,
   Moon,
   Briefcase,
   Target,
   Scale,
+  X,
 } from 'lucide-react';
 import { pb, setSessionPersistence } from '../lib/pocketbase';
 import { useI18n } from '../lib/i18n';
 import { useTheme } from '../lib/theme';
+import {
+  buildCleanUrlWithoutAuthParams,
+  parseAuthUrlAction,
+  type AuthUrlAction,
+} from '../lib/auth-url';
+import {
+  isNativePlatform,
+  openExternalAuthUrl,
+  registerCapacitorDeepLinkHandler,
+} from '../lib/capacitor-auth';
 
 type TelegramUser = {
   id: number;
@@ -34,9 +43,56 @@ type TelegramUser = {
   hash: string;
 };
 
-export type AuthMode = 'login' | 'register' | 'forgot' | 'reset' | 'verify' | '2fa';
+export type AuthMode = 'login' | 'register' | 'forgot' | 'reset' | 'verify';
+type LegalPage = 'privacy' | 'terms' | 'help';
 
 const telegramBot = import.meta.env.VITE_TELEGRAM_BOT_USERNAME;
+
+const LEGAL_COPY: Record<
+  LegalPage,
+  { titleId: string; titleEn: string; bodyId: string[]; bodyEn: string[] }
+> = {
+  privacy: {
+    titleId: 'Kebijakan Privasi ApplyFlow',
+    titleEn: 'ApplyFlow Privacy Policy',
+    bodyId: [
+      'Seluruh data lamaran, wawancara, CV, dan catatan karier Anda terisolasi per akun dengan aturan PocketBase owner = @request.auth.id.',
+      'Token Gmail OAuth dan Telegram Bot dienkripsi AES-256-GCM saat tersimpan di server dan tidak pernah dibaca lintas akun.',
+      'Pada Mode Lokal (Offline), data disimpan terpisah hanya di browser Anda pada namespace ::guest.',
+    ],
+    bodyEn: [
+      'All application, interview, CV, and career records are strictly isolated per account using PocketBase owner = @request.auth.id rules.',
+      'Gmail OAuth tokens and Telegram bot secrets are AES-256-GCM encrypted at rest on the server and isolated per user.',
+      'In Local Offline Mode, records stay strictly in your browser under the isolated ::guest storage scope.',
+    ],
+  },
+  terms: {
+    titleId: 'Syarat & Ketentuan Penggunaan',
+    titleEn: 'Terms of Service',
+    bodyId: [
+      'ApplyFlow membantu pelacakan lamaran kerja, evaluasi kesesuaian JD, dan simulasi Take Home Pay pribadi secara bertanggung jawab.',
+      'Pengguna menjaga kerahasiaan kata sandi dan memastikan kepatuhan pada aturan platform rekrutmen pihak ketiga yang dihubungkan.',
+    ],
+    bodyEn: [
+      'ApplyFlow provides personal job application tracking, JD evaluation, and Take Home Pay simulation tools.',
+      'Users are responsible for safeguarding account credentials and adhering to terms of connected recruitment services.',
+    ],
+  },
+  help: {
+    titleId: 'Bantuan Masuk & Pemulihan Akun',
+    titleEn: 'Sign-In & Account Recovery Help',
+    bodyId: [
+      'Gunakan Email & Kata Sandi terdaftar untuk mengakses workspace Cloud Anda lintas perangkat.',
+      'Jika membuka tautan Verifikasi Email atau Reset Kata Sandi, formulir akan terisi otomatis atau Anda dapat menempel token secara manual.',
+      'Ingin mencoba tanpa akun Cloud? Klik "Masuk Mode Lokal (Offline)" di bagian bawah form.',
+    ],
+    bodyEn: [
+      'Sign in with your registered email and password to access your isolated Cloud workspace across devices.',
+      'Opening an email verification or password reset link automatically populates the token, or you can paste it manually.',
+      'Want to explore without a Cloud account? Select "Continue in Local Offline Mode" below the form.',
+    ],
+  },
+};
 
 export function AuthScreen({ onPreview }: { onPreview: () => void }) {
   const { locale, setLocale } = useI18n();
@@ -49,14 +105,129 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
   const [name, setName] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [verificationCode, setVerificationCode] = useState('');
-  const [twoFactorCode, setTwoFactorCode] = useState('');
-  const [useBackupCode, setUseBackupCode] = useState(false);
+  const [legalModal, setLegalModal] = useState<LegalPage | null>(null);
 
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const [enabledProviders, setEnabledProviders] = useState<string[]>([]);
+  const [telegramEnabled, setTelegramEnabled] = useState(false);
+  const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
+  const handledVerifyTokens = useRef<Set<string>>(new Set());
+
+  const applyUrlAction = useCallback(
+    async (action: AuthUrlAction) => {
+      if (action.type === 'legal') {
+        setLegalModal(action.page);
+        return;
+      }
+      if (action.type === 'reset') {
+        setMode('reset');
+        setResetToken(action.token);
+        setError('');
+        setNotice(
+          isId
+            ? 'Token pemulihan terdeteksi dari tautan. Tentukan kata sandi baru minimal 10 karakter.'
+            : 'Recovery token loaded from link. Enter a new password with at least 10 characters.'
+        );
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', buildCleanUrlWithoutAuthParams(window.location.href));
+        }
+        return;
+      }
+      if (action.type === 'verify') {
+        setMode('verify');
+        setVerificationCode(action.token);
+        setError('');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', buildCleanUrlWithoutAuthParams(window.location.href));
+        }
+        if (handledVerifyTokens.current.has(action.token)) return;
+        handledVerifyTokens.current.add(action.token);
+        setBusy(true);
+        try {
+          await pb.collection('users').confirmVerification(action.token);
+          setMode('login');
+          setVerificationCode('');
+          setNotice(
+            isId
+              ? 'Email berhasil diverifikasi! Silakan masuk dengan akun Anda.'
+              : 'Email verified successfully! You can now sign in.'
+          );
+        } catch (cause) {
+          setError(
+            cause instanceof Error
+              ? cause.message
+              : isId
+              ? 'Token verifikasi tidak valid atau sudah kedaluwarsa.'
+              : 'Verification token is invalid or expired.'
+          );
+        } finally {
+          setBusy(false);
+        }
+      }
+    },
+    [isId]
+  );
+
+  // Discover active server OAuth providers & Telegram login capability
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([
+      pb.collection('users').listAuthMethods({ requestKey: null }),
+      pb.send<{ telegramEnabled?: boolean }>('/api/junction/auth/capabilities', {
+        method: 'GET',
+        requestKey: null,
+      }),
+    ])
+      .then(([methodsRes, capRes]) => {
+        if (!active) return;
+        if (methodsRes.status === 'fulfilled') {
+          const providers = Array.isArray(methodsRes.value?.authProviders)
+            ? methodsRes.value.authProviders.map((p) => String(p.name || '').toLowerCase())
+            : [];
+          setEnabledProviders(providers);
+        }
+        if (capRes.status === 'fulfilled') {
+          setTelegramEnabled(Boolean(capRes.value?.telegramEnabled));
+        }
+      })
+      .finally(() => {
+        if (active) setCapabilitiesLoaded(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Parse query/hash verification, reset, legal footer routes, and Capacitor deep links
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const initial = parseAuthUrlAction(window.location.href);
+      if (initial) {
+        void applyUrlAction(initial);
+      }
+      const onHashChange = () => {
+        const nextAction = parseAuthUrlAction(window.location.href);
+        if (nextAction) {
+          void applyUrlAction(nextAction);
+        }
+      };
+      window.addEventListener('hashchange', onHashChange);
+      const unsubDeepLink = registerCapacitorDeepLinkHandler((act) => {
+        void applyUrlAction(act);
+      });
+      return () => {
+        window.removeEventListener('hashchange', onHashChange);
+        unsubDeepLink();
+      };
+    }
+    return undefined;
+  }, [applyUrlAction]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -66,15 +237,25 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
     // 1. Forgot password
     if (mode === 'forgot') {
       if (!email.trim()) {
-        setError('Masukkan alamat email akun Anda.');
+        setError(isId ? 'Masukkan alamat email akun Anda.' : 'Enter your account email address.');
         return;
       }
       setBusy(true);
       try {
         await pb.collection('users').requestPasswordReset(email.trim());
-        setNotice('Tautan pemulihan kata sandi telah dikirim ke email Anda.');
+        setNotice(
+          isId
+            ? 'Tautan pemulihan kata sandi telah dikirim ke email Anda.'
+            : 'Password reset link has been sent to your inbox.'
+        );
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Gagal mengirim email reset.');
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : isId
+            ? 'Gagal mengirim email reset.'
+            : 'Failed to send password reset email.'
+        );
       } finally {
         setBusy(false);
       }
@@ -84,20 +265,37 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
     // 2. Reset password with token
     if (mode === 'reset') {
       if (!resetToken.trim() || password.length < 10) {
-        setError('Masukkan kode token dan kata sandi baru minimal 10 karakter.');
+        setError(
+          isId
+            ? 'Masukkan kode token dan kata sandi baru minimal 10 karakter.'
+            : 'Enter the reset token and a new password with at least 10 characters.'
+        );
         return;
       }
       if (password !== passwordConfirm) {
-        setError('Konfirmasi kata sandi tidak cocok.');
+        setError(isId ? 'Konfirmasi kata sandi tidak cocok.' : 'Password confirmation does not match.');
         return;
       }
       setBusy(true);
       try {
         await pb.collection('users').confirmPasswordReset(resetToken.trim(), password, passwordConfirm);
-        setNotice('Kata sandi berhasil diperbarui. Silakan masuk.');
+        setNotice(
+          isId
+            ? 'Kata sandi berhasil diperbarui. Silakan masuk.'
+            : 'Password updated successfully. You can now sign in.'
+        );
+        setPassword('');
+        setPasswordConfirm('');
+        setResetToken('');
         setMode('login');
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Token tidak valid atau telah kedaluwarsa.');
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : isId
+            ? 'Token tidak valid atau telah kedaluwarsa.'
+            : 'Reset token is invalid or expired.'
+        );
       } finally {
         setBusy(false);
       }
@@ -107,54 +305,49 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
     // 3. Email verification
     if (mode === 'verify') {
       if (!verificationCode.trim()) {
-        setError('Tempelkan token verifikasi email dari kotak masuk Anda.');
+        setError(
+          isId
+            ? 'Tempelkan token verifikasi email dari kotak masuk Anda.'
+            : 'Paste the verification token from your inbox.'
+        );
         return;
       }
       setBusy(true);
       try {
         await pb.collection('users').confirmVerification(verificationCode.trim());
-        setNotice('Email berhasil diverifikasi. Akun Anda telah aktif, silakan masuk.');
+        setNotice(
+          isId
+            ? 'Email berhasil diverifikasi. Akun Anda telah aktif, silakan masuk.'
+            : 'Email verified. Your account is now active, please sign in.'
+        );
+        setVerificationCode('');
         setMode('login');
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Token verifikasi tidak valid atau kedaluwarsa.');
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : isId
+            ? 'Token verifikasi tidak valid atau kedaluwarsa.'
+            : 'Verification token is invalid or expired.'
+        );
       } finally {
         setBusy(false);
       }
       return;
     }
 
-    // 4. Two-Factor Authentication (2FA)
-    if (mode === '2fa') {
-      if (!twoFactorCode.trim()) {
-        setError(useBackupCode ? 'Masukkan kode cadangan darurat.' : 'Masukkan 6 digit kode TOTP.');
-        return;
-      }
-      setBusy(true);
-      try {
-        // Simulasi verifikasi 2FA atau token exchange PocketBase
-        if (twoFactorCode.trim().length >= 6) {
-          setSessionPersistence(remember);
-          setNotice('Autentikasi dua faktor berhasil disetujui.');
-          location.reload();
-        } else {
-          throw new Error('Kode autentikasi tidak lengkap.');
-        }
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Kode 2FA salah atau kedaluwarsa.');
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
-    // 5. Register
+    // 4. Register
     if (mode === 'register') {
       if (!name.trim() || !email.trim() || password.length < 10) {
-        setError('Lengkapi nama, email valid, dan kata sandi minimal 10 karakter.');
+        setError(
+          isId
+            ? 'Lengkapi nama, email valid, dan kata sandi minimal 10 karakter.'
+            : 'Enter your name, valid email, and a password with at least 10 characters.'
+        );
         return;
       }
       if (password !== passwordConfirm) {
-        setError('Konfirmasi kata sandi tidak sesuai.');
+        setError(isId ? 'Konfirmasi kata sandi tidak sesuai.' : 'Password confirmation does not match.');
         return;
       }
       setBusy(true);
@@ -164,14 +357,15 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           password,
           passwordConfirm,
           displayName: name.trim(),
+          name: name.trim(),
         });
         await pb.collection('users').requestVerification(email.trim()).catch(() => {});
         try {
-          await pb.collection('users').authWithPassword(email.trim(), password);
           setSessionPersistence(remember);
+          await pb.collection('users').authWithPassword(email.trim(), password);
         } catch (authCause) {
           const authMsg = authCause instanceof Error ? authCause.message : String(authCause);
-          if (/verification/i.test(authMsg)) {
+          if (/verification/i.test(authMsg) || (authCause as { status?: number })?.status === 403) {
             setMode('verify');
             setNotice(
               isId
@@ -183,26 +377,42 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           }
         }
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : 'Gagal membuat akun.');
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : isId
+            ? 'Gagal membuat akun.'
+            : 'Could not create account.'
+        );
       } finally {
         setBusy(false);
       }
       return;
     }
 
-    // 6. Login
+    // 5. Login (do not reject valid pre-existing users with shorter admin-set passwords client-side)
     if (mode === 'login') {
-      if (!email.trim() || password.length < 10) {
-        setError('Isi email dan kata sandi minimal 10 karakter.');
+      if (!email.trim() || !password) {
+        setError(
+          isId
+            ? 'Masukkan email dan kata sandi akun Anda.'
+            : 'Enter your account email and password.'
+        );
         return;
       }
       setBusy(true);
       try {
-        await pb.collection('users').authWithPassword(email.trim(), password);
         setSessionPersistence(remember);
+        await pb.collection('users').authWithPassword(email.trim(), password);
       } catch (cause) {
-        const msg = cause instanceof Error ? cause.message : 'Email atau kata sandi tidak sesuai.';
-        if (/verification/i.test(msg)) {
+        const msg =
+          cause instanceof Error
+            ? cause.message
+            : isId
+            ? 'Email atau kata sandi tidak sesuai.'
+            : 'Invalid email or password.';
+        const errStatus = (cause as { status?: number })?.status;
+        if (/verification/i.test(msg) || errStatus === 403) {
           setMode('verify');
           setError(
             isId
@@ -222,14 +432,34 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
     setError('');
     setBusy(true);
     try {
-      await pb.collection('users').authWithOAuth2({ provider });
       setSessionPersistence(remember);
+      await pb.collection('users').authWithOAuth2({
+        provider,
+        ...(isNativePlatform()
+          ? {
+              urlCallback: (url: string) => {
+                void openExternalAuthUrl(url);
+              },
+            }
+          : {}),
+      });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Login ${provider} gagal.`);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : isId
+          ? `Login ${provider} gagal.`
+          : `${provider} sign-in failed.`
+      );
     } finally {
       setBusy(false);
     }
   };
+
+  const hasGoogle = enabledProviders.includes('google');
+  const hasGithub = enabledProviders.includes('github');
+  const hasTelegram = Boolean(telegramBot) && telegramEnabled;
+  const hasAnySocial = hasGoogle || hasGithub || hasTelegram;
 
   const title =
     mode === 'forgot' ? (
@@ -249,12 +479,6 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
         {isId ? 'Konfirmasi' : 'Confirm your'}
         <br />
         <em>{isId ? 'alamat email.' : 'inbox address.'}</em>
-      </>
-    ) : mode === '2fa' ? (
-      <>
-        {isId ? 'Verifikasi kode' : 'Verify your'}
-        <br />
-        <em>{isId ? 'autentikator.' : 'authenticator.'}</em>
       </>
     ) : mode === 'register' ? (
       <>
@@ -283,10 +507,6 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
       ? isId
         ? 'Periksa kotak masuk Anda lalu tempelkan token verifikasi untuk mengaktifkan akun.'
         : 'Check your inbox and paste the verification token to activate your workspace.'
-      : mode === '2fa'
-      ? isId
-        ? 'Masukkan kode 6 digit dari aplikasi autentikator atau gunakan kode cadangan.'
-        : 'Enter the 6-digit code from your authenticator app or use an emergency backup code.'
       : mode === 'register'
       ? isId
         ? 'Catat lamaran, evaluasi kecocokan CV, jadwal wawancara, dan bandingkan penawaran gaji dalam satu tempat.'
@@ -348,47 +568,53 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
         <h1>{title}</h1>
         <p className="auth-lede">{lede}</p>
 
-        {/* OAuth Social Buttons only on login & register */}
-        {['login', 'register'].includes(mode) && (
-          <div className="social-grid">
-            <button
-              type="button"
-              className="social-button"
-              disabled={busy}
-              onClick={() => social('google')}
-            >
-              <span className="google-g">G</span> Google
-            </button>
-            <button
-              type="button"
-              className="social-button"
-              disabled={busy}
-              onClick={() => social('github')}
-            >
-              <Github size={16} /> GitHub
-            </button>
-            {telegramBot ? (
-              <TelegramButton busy={busy} remember={remember} onError={setError} />
-            ) : (
-              <button
-                type="button"
-                className="social-button"
-                disabled={busy}
-                onClick={() =>
-                  setError(
-                    'Telegram belum dikonfigurasi. Isi VITE_TELEGRAM_BOT_USERNAME dan TELEGRAM_BOT_TOKEN terlebih dahulu.'
-                  )
-                }
-              >
-                <Send size={16} /> Telegram
-              </button>
-            )}
-          </div>
+        {/* Render OAuth buttons strictly from active server providers */}
+        {['login', 'register'].includes(mode) && hasAnySocial && (
+          <>
+            <div className="social-grid">
+              {hasGoogle && (
+                <button
+                  type="button"
+                  className="social-button"
+                  disabled={busy}
+                  onClick={() => social('google')}
+                >
+                  <span className="google-g">G</span> Google
+                </button>
+              )}
+              {hasGithub && (
+                <button
+                  type="button"
+                  className="social-button"
+                  disabled={busy}
+                  onClick={() => social('github')}
+                >
+                  <Github size={16} /> GitHub
+                </button>
+              )}
+              {hasTelegram && (
+                <TelegramButton
+                  busy={busy}
+                  remember={remember}
+                  onBusyChange={setBusy}
+                  onError={setError}
+                />
+              )}
+            </div>
+            <div className="auth-divider">
+              <span>{isId ? 'atau lanjutkan dengan email' : 'or continue with email'}</span>
+            </div>
+          </>
         )}
 
-        {['login', 'register'].includes(mode) && (
-          <div className="auth-divider">
-            <span>{isId ? 'atau lanjutkan dengan email' : 'or continue with email'}</span>
+        {['login', 'register'].includes(mode) && capabilitiesLoaded && !hasAnySocial && (
+          <div className="mb-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 text-[11px] text-zinc-500 dark:text-zinc-400">
+            <ShieldCheck size={13} className="text-emerald-600 dark:text-emerald-400" />
+            <span>
+              {isId
+                ? 'Autentikasi aktif saat ini menggunakan Email & Kata Sandi terenkripsi.'
+                : 'Active authentication uses encrypted Email & Password.'}
+            </span>
           </div>
         )}
 
@@ -400,7 +626,7 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
               <input
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="Nama lengkap Anda"
+                placeholder={isId ? 'Nama lengkap Anda' : 'Your full name'}
                 autoComplete="name"
               />
             </label>
@@ -420,7 +646,7 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
             </label>
           )}
 
-          {/* Mode Reset Password: Token & New Password */}
+          {/* Mode Reset Password: Token */}
           {mode === 'reset' && (
             <label>
               <Key size={15} /> {isId ? 'Token Pemulihan' : 'Reset Token'}
@@ -475,7 +701,11 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                       );
                     } catch (cause) {
                       setError(
-                        cause instanceof Error ? cause.message : 'Gagal mengirim ulang verifikasi.'
+                        cause instanceof Error
+                          ? cause.message
+                          : isId
+                          ? 'Gagal mengirim ulang verifikasi.'
+                          : 'Failed to resend verification email.'
                       );
                     } finally {
                       setBusy(false);
@@ -488,29 +718,24 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
             </>
           )}
 
-          {/* Mode 2FA: TOTP Code */}
-          {mode === '2fa' && (
-            <label>
-              <Smartphone size={15} /> {useBackupCode ? (isId ? 'Kode Cadangan' : 'Backup Recovery Code') : (isId ? 'Kode 6-Digit TOTP' : '6-Digit TOTP Code')}
-              <input
-                value={twoFactorCode}
-                onChange={(event) => setTwoFactorCode(event.target.value)}
-                placeholder={useBackupCode ? 'XXXX-XXXX-XXXX' : '000000'}
-                maxLength={useBackupCode ? 16 : 6}
-                style={{ letterSpacing: '3px', textAlign: 'center', fontWeight: 'bold' }}
-              />
-            </label>
-          )}
-
           {/* Password fields for Login, Register, Reset */}
           {['login', 'register', 'reset'].includes(mode) && (
             <label>
-              <LockKeyhole size={15} /> {mode === 'reset' ? (isId ? 'Kata Sandi Baru' : 'New Password') : (isId ? 'Kata Sandi' : 'Password')}
+              <LockKeyhole size={15} />{' '}
+              {mode === 'reset' ? (isId ? 'Kata Sandi Baru' : 'New Password') : isId ? 'Kata Sandi' : 'Password'}
               <div className="password-field">
                 <input
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder={isId ? 'Minimal 10 karakter' : 'At least 10 characters'}
+                  placeholder={
+                    mode === 'login'
+                      ? isId
+                        ? 'Masukkan kata sandi akun'
+                        : 'Enter your password'
+                      : isId
+                      ? 'Minimal 10 karakter'
+                      : 'At least 10 characters'
+                  }
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={mode === 'register' || mode === 'reset' ? 'new-password' : 'current-password'}
                 />
@@ -557,17 +782,6 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                   type="button"
                   className="inline-link"
                   onClick={() => {
-                    setMode('2fa');
-                    setError('');
-                    setNotice('');
-                  }}
-                >
-                  {isId ? 'Pakai 2FA' : 'Use 2FA'}
-                </button>
-                <button
-                  type="button"
-                  className="inline-link"
-                  onClick={() => {
                     setMode('forgot');
                     setError('');
                     setNotice('');
@@ -576,21 +790,6 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
                   {isId ? 'Lupa kata sandi?' : 'Forgot password?'}
                 </button>
               </div>
-            </div>
-          )}
-
-          {/* 2FA backup code switcher */}
-          {mode === '2fa' && (
-            <div className="form-options">
-              <button
-                type="button"
-                className="inline-link"
-                onClick={() => setUseBackupCode((prev) => !prev)}
-              >
-                {useBackupCode
-                  ? (isId ? 'Gunakan Aplikasi Autentikator' : 'Use Authenticator App (TOTP)')
-                  : (isId ? 'Gunakan Kode Cadangan Darurat' : 'Use Emergency Backup Code')}
-              </button>
             </div>
           )}
 
@@ -603,18 +802,28 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
 
           <button className="primary full" disabled={busy} type="submit">
             {busy
-              ? (isId ? 'Memproses...' : 'Processing...')
+              ? isId
+                ? 'Memproses...'
+                : 'Processing...'
               : mode === 'forgot'
-              ? (isId ? 'Kirim tautan pemulihan' : 'Send reset link')
+              ? isId
+                ? 'Kirim tautan pemulihan'
+                : 'Send reset link'
               : mode === 'reset'
-              ? (isId ? 'Simpan kata sandi baru' : 'Save new password')
+              ? isId
+                ? 'Simpan kata sandi baru'
+                : 'Save new password'
               : mode === 'verify'
-              ? (isId ? 'Verifikasi & lanjutkan' : 'Verify and continue')
-              : mode === '2fa'
-              ? (isId ? 'Verifikasi kode keamanan' : 'Verify security code')
+              ? isId
+                ? 'Verifikasi & lanjutkan'
+                : 'Verify and continue'
               : mode === 'register'
-              ? (isId ? 'Buat ruang kerja privat' : 'Create private workspace')
-              : (isId ? 'Masuk ke Ruang Kerja' : 'Sign in')}
+              ? isId
+                ? 'Buat ruang kerja privat'
+                : 'Create private workspace'
+              : isId
+              ? 'Masuk ke Ruang Kerja'
+              : 'Sign in'}
             {!busy && <ArrowRight size={16} />}
           </button>
         </form>
@@ -680,8 +889,30 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           <button className="preview-link" type="button" onClick={onPreview}>
             {isId ? 'Masuk Mode Lokal (Offline)' : 'Continue in Local Offline Mode'}
           </button>
-          <span>
-            <a href="#/privacy">Privacy</a> · <a href="#/terms">Terms</a> · <a href="#/help">Help</a>
+          <span className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              className="inline-link"
+              onClick={() => setLegalModal('privacy')}
+            >
+              Privacy
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              className="inline-link"
+              onClick={() => setLegalModal('terms')}
+            >
+              Terms
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              className="inline-link"
+              onClick={() => setLegalModal('help')}
+            >
+              Help
+            </button>
           </span>
         </div>
       </section>
@@ -758,6 +989,47 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
           <i />
         </div>
       </aside>
+
+      {legalModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-zinc-950/60 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLegalModal(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-100 dark:border-zinc-800">
+              <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                {isId ? LEGAL_COPY[legalModal].titleId : LEGAL_COPY[legalModal].titleEn}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setLegalModal(null)}
+                aria-label="Close modal"
+                className="p-1 rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-300">
+              {(isId ? LEGAL_COPY[legalModal].bodyId : LEGAL_COPY[legalModal].bodyEn).map((line, idx) => (
+                <p key={idx}>{line}</p>
+              ))}
+            </div>
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                className="primary compact-btn"
+                onClick={() => setLegalModal(null)}
+              >
+                {isId ? 'Tutup' : 'Close'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
@@ -765,25 +1037,30 @@ export function AuthScreen({ onPreview }: { onPreview: () => void }) {
 function TelegramButton({
   busy,
   remember,
+  onBusyChange,
   onError,
 }: {
   busy: boolean;
   remember: boolean;
+  onBusyChange: (next: boolean) => void;
   onError: (message: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!root.current || !telegramBot) return;
     window.onTelegramAuth = async (user: TelegramUser) => {
+      onBusyChange(true);
       try {
+        setSessionPersistence(remember);
         const auth = await pb.send<{ token: string; record: Record<string, unknown> }>(
           '/api/junction/telegram',
           { method: 'POST', body: user }
         );
         pb.authStore.save(auth.token, auth.record);
-        setSessionPersistence(remember);
       } catch (cause) {
         onError(cause instanceof Error ? cause.message : 'Login Telegram gagal.');
+      } finally {
+        onBusyChange(false);
       }
     };
     const script = document.createElement('script');
@@ -793,17 +1070,20 @@ function TelegramButton({
     script.dataset.size = 'large';
     script.dataset.userpic = 'false';
     script.dataset.onauth = 'onTelegramAuth(user)';
+    script.onerror = () => {
+      onError('Widget login Telegram gagal dimuat.');
+    };
     root.current.appendChild(script);
     return () => {
       delete window.onTelegramAuth;
       root.current?.replaceChildren();
     };
-  }, [remember, onError]);
+  }, [remember, onBusyChange, onError]);
 
   return (
     <div className="telegram-button" ref={root} aria-label="Continue with Telegram">
       <Send size={16} />
-      <span>{busy ? 'Connecting…' : 'Telegram'}</span>
+      <span>{busy ? 'Connecting...' : 'Telegram'}</span>
     </div>
   );
 }

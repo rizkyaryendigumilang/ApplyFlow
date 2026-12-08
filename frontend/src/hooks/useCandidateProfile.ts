@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { pb, isOfflineMode } from '../lib/pocketbase';
+import { pb, isOfflineMode, getActiveUserId } from '../lib/pocketbase';
+import { readScopedJson, writeScopedJson } from '../lib/storage-scope';
 import type { CandidateProfile } from '../lib/pb-types';
 import { sanitizeUrl } from '../lib/utils';
 
@@ -25,33 +26,61 @@ const DEFAULT_PROFILE: CandidateProfile = {
   languages: [],
 };
 
+function defaultProfileForUser(userId?: string | null): CandidateProfile {
+  const accountFallbackName =
+    userId && pb.authStore.isValid
+      ? ((pb.authStore.model?.displayName as string) || (pb.authStore.model?.name as string) || '')
+      : '';
+  return {
+    ...DEFAULT_PROFILE,
+    fullName: accountFallbackName,
+  };
+}
+
 export function useCandidateProfile() {
-  const [profile, setProfile] = useState<CandidateProfile>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : DEFAULT_PROFILE;
-    } catch {
-      return DEFAULT_PROFILE;
-    }
-  });
+  const userId = getActiveUserId();
+  const [profile, setProfile] = useState<CandidateProfile>(() =>
+    readScopedJson<CandidateProfile>(STORAGE_KEY, defaultProfileForUser(userId), undefined, userId)
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchProfile = useCallback(async () => {
-    if (isOfflineMode() || !pb.authStore.isValid) return;
+    const activeUid = getActiveUserId();
+    if (isOfflineMode() || !activeUid) {
+      setProfile(readScopedJson<CandidateProfile>(STORAGE_KEY, DEFAULT_PROFILE, undefined, null));
+      setError(null);
+      return;
+    }
     setLoading(true);
     try {
       const records = await pb.collection('candidate_profiles').getFullList<CandidateProfile>({
         sort: '-created',
         limit: 1,
+        requestKey: null,
       });
       if (records.length > 0) {
-        setProfile(records[0]);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(records[0]));
+        const rec = {
+          ...records[0],
+          fullName:
+            records[0].fullName ||
+            (pb.authStore.model?.displayName as string) ||
+            (pb.authStore.model?.name as string) ||
+            '',
+        };
+        setProfile(rec);
+        writeScopedJson(STORAGE_KEY, rec, undefined, activeUid);
+      } else {
+        const fresh = defaultProfileForUser(activeUid);
+        setProfile(fresh);
+        writeScopedJson(STORAGE_KEY, fresh, undefined, activeUid);
       }
       setError(null);
     } catch (err: unknown) {
       console.warn('Could not load candidate profile from PocketBase:', err);
+      setProfile(
+        readScopedJson<CandidateProfile>(STORAGE_KEY, defaultProfileForUser(activeUid), undefined, activeUid)
+      );
       setError('Using cached candidate profile.');
     } finally {
       setLoading(false);
@@ -59,10 +88,12 @@ export function useCandidateProfile() {
   }, []);
 
   useEffect(() => {
-    fetchProfile();
-  }, [fetchProfile]);
+    setProfile(readScopedJson<CandidateProfile>(STORAGE_KEY, defaultProfileForUser(userId), undefined, userId));
+    void fetchProfile();
+  }, [userId, fetchProfile]);
 
   const saveProfile = async (updated: Partial<CandidateProfile>) => {
+    const activeUid = getActiveUserId();
     const normalized: Partial<CandidateProfile> = { ...updated };
     for (const key of ['linkedinUrl', 'githubUrl', 'portfolioUrl'] as const) {
       if (normalized[key] !== undefined) {
@@ -72,19 +103,19 @@ export function useCandidateProfile() {
     }
     const next: CandidateProfile = { ...profile, ...normalized };
     setProfile(next);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         if (profile.id && profile.id !== 'default-profile') {
           await pb.collection('candidate_profiles').update(profile.id, normalized);
         } else {
           const created = await pb.collection('candidate_profiles').create<CandidateProfile>({
-            ...normalized,
-            owner: pb.authStore.model?.id,
+            ...next,
+            owner: activeUid,
           });
           setProfile(created);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(created));
+          writeScopedJson(STORAGE_KEY, created, undefined, activeUid);
         }
       } catch (err: unknown) {
         console.error('Failed to sync profile to PocketBase:', err);

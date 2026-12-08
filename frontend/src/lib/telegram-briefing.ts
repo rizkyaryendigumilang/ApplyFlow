@@ -86,7 +86,7 @@ export function generateMorningBriefingText({
     .map((l) => `• <b>${l.title}</b> @ ${l.company} (Match: ${l.matchScore}%)`);
 
   // Format message using Telegram HTML
-  let msg = `🌅 <b>JUNCTION MORNING CAREER BRIEFING</b>\n`;
+  let msg = `🌅 <b>APPLYFLOW MORNING CAREER BRIEFING</b>\n`;
   msg += `📅 <code>${dateStr}</code>\n`;
   msg += `Halo <b>${candidateName}</b>, berikut ringkasan status pencarian kerja Anda pagi ini:\n\n`;
 
@@ -121,7 +121,7 @@ export function generateMorningBriefingText({
     typeof window !== 'undefined' && window.location?.origin
       ? `${window.location.origin}${basePath}`
       : 'http://localhost:5173/';
-  msg += `🔗 <a href="${appOrigin}">Buka Junction Career CRM</a>`;
+  msg += `🔗 <a href="${appOrigin}">Buka ApplyFlow Career CRM</a>`;
 
   return msg;
 }
@@ -180,38 +180,29 @@ export async function sendTelegramMessage({
 
   const trimmedToken = botToken && botToken.trim() !== '[CONFIGURED]' ? botToken.trim() : '';
 
-  // 1. Authenticated users must dispatch strictly through PocketBase proxy (Zero-Token Leakage)
+  // 1. Authenticated users must dispatch strictly through PocketBase SDK (subpath & token safe)
   if (pb.authStore?.isValid && pb.authStore.token) {
     try {
-      const res = await fetch('/api/junction/telegram/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${pb.authStore.token}`,
-        },
-        body: JSON.stringify({
-          chatId: chatId.trim(),
-          ...(trimmedToken ? { botToken: trimmedToken } : {}),
-          message: text,
-          parseMode,
-        }),
-      });
-
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        return {
-          success: true,
-          message: `Pesan berhasil dikirim via proxy server ke Chat ID ${chatId} (ID: ${data.messageId || 'OK'})`,
-        };
-      }
+      const data = await pb.send<{ success?: boolean; messageId?: string | number | null }>(
+        '/api/junction/telegram/send',
+        {
+          method: 'POST',
+          body: {
+            chatId: chatId.trim(),
+            ...(trimmedToken ? { botToken: trimmedToken } : {}),
+            message: text,
+            parseMode,
+          },
+        }
+      );
       return {
-        success: false,
-        message: data.message || `Gagal mengirim lewat server proxy (HTTP ${res.status})`,
+        success: true,
+        message: `Pesan berhasil dikirim via proxy server ke Chat ID ${chatId} (ID: ${data?.messageId || 'OK'})`,
       };
     } catch (err) {
       return {
         success: false,
-        message: `Proxy server Telegram tidak dapat dihubungi: ${err instanceof Error ? err.message : String(err)}`,
+        message: `Proxy server Telegram gagal: ${err instanceof Error ? err.message : String(err)}`,
       };
     }
   }

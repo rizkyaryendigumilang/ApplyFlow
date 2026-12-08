@@ -41,10 +41,174 @@ function junctionRefreshCvMetrics(dao, cvId, overrides) {
   } catch (_) {}
 }
 
+const SHA256_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+function junctionRotr(val, bits) {
+  return (val >>> bits) | (val << (32 - bits));
+}
+
+function junctionUtf8Bytes(str) {
+  const out = [];
+  for (let i = 0; i < str.length; i++) {
+    let c = str.charCodeAt(i);
+    if (c < 0x80) {
+      out.push(c);
+    } else if (c < 0x800) {
+      out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    } else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+      const next = str.charCodeAt(++i);
+      c = 0x10000 + (((c - 0xd800) << 10) | (next - 0xdc00));
+      out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    } else {
+      out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+  }
+  return out;
+}
+
+function junctionBytesToUtf8(bytes) {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    const b0 = bytes[i];
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0);
+    } else if ((b0 & 0xe0) === 0xc0 && i + 1 < bytes.length) {
+      const code = ((b0 & 0x1f) << 6) | (bytes[++i] & 0x3f);
+      out += String.fromCharCode(code);
+    } else if ((b0 & 0xf0) === 0xe0 && i + 2 < bytes.length) {
+      const code = ((b0 & 0x0f) << 12) | ((bytes[++i] & 0x3f) << 6) | (bytes[++i] & 0x3f);
+      out += String.fromCharCode(code);
+    } else if ((b0 & 0xf8) === 0xf0 && i + 3 < bytes.length) {
+      const cp = (((b0 & 0x07) << 18) | ((bytes[++i] & 0x3f) << 12) | ((bytes[++i] & 0x3f) << 6) | (bytes[++i] & 0x3f)) - 0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return out;
+}
+
+function junctionSha256Bytes(msgBytes) {
+  const h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const padded = msgBytes.slice();
+  const bitLen = msgBytes.length * 8;
+  padded.push(0x80);
+  while ((padded.length + 8) % 64 !== 0) padded.push(0);
+  const hi = Math.floor(bitLen / 0x100000000);
+  const lo = bitLen >>> 0;
+  padded.push((hi >>> 24) & 0xff, (hi >>> 16) & 0xff, (hi >>> 8) & 0xff, hi & 0xff);
+  padded.push((lo >>> 24) & 0xff, (lo >>> 16) & 0xff, (lo >>> 8) & 0xff, lo & 0xff);
+  const w = new Array(64);
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) {
+      w[i] = ((padded[off + i * 4] << 24) | (padded[off + i * 4 + 1] << 16) | (padded[off + i * 4 + 2] << 8) | padded[off + i * 4 + 3]) >>> 0;
+    }
+    for (let i = 16; i < 64; i++) {
+      const s0 = junctionRotr(w[i - 15], 7) ^ junctionRotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = junctionRotr(w[i - 2], 17) ^ junctionRotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h[0], b = h[1], c = h[2], d = h[3], ev = h[4], f = h[5], g = h[6], hh = h[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = junctionRotr(ev, 6) ^ junctionRotr(ev, 11) ^ junctionRotr(ev, 25);
+      const ch = (ev & f) ^ (~ev & g);
+      const temp1 = (hh + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = junctionRotr(a, 2) ^ junctionRotr(a, 13) ^ junctionRotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      hh = g; g = f; f = ev; ev = (d + temp1) >>> 0; d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
+    h[4] = (h[4] + ev) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
+  }
+  const out = [];
+  for (let i = 0; i < 8; i++) out.push((h[i] >>> 24) & 0xff, (h[i] >>> 16) & 0xff, (h[i] >>> 8) & 0xff, h[i] & 0xff);
+  return out;
+}
+
+function junctionHmacSha256Hex(msgBytes, keyBytes) {
+  const bk = keyBytes.length > 64 ? junctionSha256Bytes(keyBytes) : keyBytes.slice();
+  while (bk.length < 64) bk.push(0);
+  const oPad = bk.map((b) => b ^ 0x5c);
+  const iPad = bk.map((b) => b ^ 0x36);
+  const inner = junctionSha256Bytes(iPad.concat(msgBytes));
+  return junctionSha256Bytes(oPad.concat(inner)).map((b) => ("0" + (b & 0xff).toString(16)).slice(-2)).join("");
+}
+
+function junctionBase64UrlEncode(str) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const bytes = junctionUtf8Bytes(str);
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const hasB1 = i + 1 < bytes.length;
+    const hasB2 = i + 2 < bytes.length;
+    const b1 = hasB1 ? bytes[i + 1] : 0;
+    const b2 = hasB2 ? bytes[i + 2] : 0;
+    const triple = (b0 << 16) | (b1 << 8) | b2;
+    out += chars[(triple >> 18) & 63];
+    out += chars[(triple >> 12) & 63];
+    if (hasB1) out += chars[(triple >> 6) & 63];
+    if (hasB2) out += chars[triple & 63];
+  }
+  return out;
+}
+
+function junctionBase64UrlDecode(b64u) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const clean = String(b64u || "").replace(/=+$/, "");
+  const bytes = [];
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = chars.indexOf(clean[i]);
+    const c1 = chars.indexOf(clean[i + 1]);
+    const c2 = i + 2 < clean.length ? chars.indexOf(clean[i + 2]) : -1;
+    const c3 = i + 3 < clean.length ? chars.indexOf(clean[i + 3]) : -1;
+    if (c0 < 0 || c1 < 0) return "";
+    const n = (c0 << 18) | (c1 << 12) | ((c2 >= 0 ? c2 : 0) << 6) | (c3 >= 0 ? c3 : 0);
+    bytes.push((n >> 16) & 0xff);
+    if (c2 >= 0) bytes.push((n >> 8) & 0xff);
+    if (c3 >= 0) bytes.push(n & 0xff);
+  }
+  return junctionBytesToUtf8(bytes);
+}
+
+function junctionEscapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function junctionGetActor(e) {
+  const ctx = e && e.httpContext ? e.httpContext : e;
+  if (!ctx || typeof ctx.get !== "function") {
+    return { isAdmin: false, authRecord: null };
+  }
+  try {
+    const info = $apis.requestInfo(ctx);
+    return {
+      isAdmin: Boolean(info && info.admin),
+      authRecord: (info && info.authRecord) || null,
+    };
+  } catch (_) {
+    return { isAdmin: false, authRecord: null };
+  }
+}
+
 globalThis.junctionGetEncryptionKey = function() {
-  const envKey = $os.getenv("ENCRYPTION_KEY") || $os.getenv("TELEGRAM_BOT_TOKEN");
-  if (envKey && envKey.trim()) {
-    return $security.sha256(envKey.trim()).slice(0, 32);
+  const rawKey = ($os.getenv("ENCRYPTION_KEY") || "").trim();
+  const isPlaceholder = rawKey === "replace_with_64_char_random_hex_from_openssl_rand_hex_32";
+  if (rawKey && !isPlaceholder) {
+    return $security.sha256(rawKey).slice(0, 32);
   }
 
   const env = ($os.getenv("PB_ENV") || $os.getenv("NODE_ENV") || "").toLowerCase();
@@ -81,25 +245,17 @@ function junctionDecryptToken(stored) {
 }
 
 onRecordBeforeCreateRequest((e) => {
-  const encryptToken = (token) => {
-    if (!token || token.startsWith("enc:")) return token;
-    try {
-      return "enc:" + $security.encrypt(token, junctionGetEncryptionKey());
-    } catch (_) {
-      return token;
-    }
-  };
-
-  if (e.auth && e.auth.collection().name !== "_superusers" && junctionUserScopedCollections.indexOf(e.collection.name) >= 0) {
-    e.record.set("owner", e.auth.id);
+  const actor = junctionGetActor(e);
+  if (!actor.isAdmin && actor.authRecord && junctionUserScopedCollections.indexOf(e.collection.name) >= 0) {
+    e.record.set("owner", actor.authRecord.id);
   }
   if (e.collection.name === "cv_artifacts") {
-    if (!e.auth || e.auth.collection().name !== "_superusers") {
+    if (!actor.isAdmin) {
       ["applications", "responses", "offers"].forEach((field) => e.record.set(field, 0));
     }
     // 3. Koleksi cv_artifacts: Master CV exclusivity & ATS score
     if (e.record.getBool("isMaster")) {
-      const ownerId = e.record.getString("owner") || (e.auth ? e.auth.id : "");
+      const ownerId = e.record.getString("owner") || (actor.authRecord ? actor.authRecord.id : "");
       if (ownerId) {
         try {
           const dao = $app.dao();
@@ -136,14 +292,17 @@ onRecordBeforeCreateRequest((e) => {
       }
     }
   }
-  // 2. Koleksi candidate_profiles: Auto-default fullName from user displayName
+  // 2. Koleksi candidate_profiles: Auto-default fullName from user displayName/name
   if (e.collection.name === "candidate_profiles") {
     if (!e.record.getString("fullName")) {
-      const ownerId = e.record.getString("owner") || (e.auth ? e.auth.id : "");
+      const ownerId = e.record.getString("owner") || (actor.authRecord ? actor.authRecord.id : "");
       if (ownerId) {
         try {
           const u = $app.dao().findRecordById("users", ownerId);
-          if (u && u.getString("displayName")) e.record.set("fullName", u.getString("displayName"));
+          if (u) {
+            const label = u.getString("displayName") || u.getString("name");
+            if (label) e.record.set("fullName", label);
+          }
         } catch (_) {}
       }
     }
@@ -199,8 +358,8 @@ onRecordBeforeCreateRequest((e) => {
   if (e.collection.name === "gmail_connections") {
     const access = e.record.getString("accessToken");
     const refresh = e.record.getString("refreshToken");
-    if (access) e.record.set("accessToken", encryptToken(access));
-    if (refresh) e.record.set("refreshToken", encryptToken(refresh));
+    if (access && !access.startsWith("enc:")) e.record.set("accessToken", junctionEncryptToken(access));
+    if (refresh && !refresh.startsWith("enc:")) e.record.set("refreshToken", junctionEncryptToken(refresh));
   }
   if (e.collection.name === "applications") {
     if (e.record.getString("status") === "Applied" && !e.record.getString("nextFollowUp")) {
@@ -275,7 +434,7 @@ onRecordBeforeCreateRequest((e) => {
                   url: "https://api.telegram.org/bot" + botToken + "/sendMessage",
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  data: JSON.stringify({
+                  body: JSON.stringify({
                     chat_id: chatId,
                     text: msg,
                     parse_mode: "Markdown"
@@ -295,27 +454,23 @@ onRecordBeforeCreateRequest((e) => {
 }, ...junctionUserScopedCollections);
 
 onRecordBeforeUpdateRequest((e) => {
-  const encryptToken = (token) => {
-    if (!token || token.startsWith("enc:")) return token;
-    try {
-      return "enc:" + $security.encrypt(token, junctionGetEncryptionKey());
-    } catch (_) {
-      return token;
-    }
-  };
-
-  if (e.auth && e.auth.collection().name !== "_superusers" && junctionUserScopedCollections.indexOf(e.collection.name) >= 0) {
-    e.record.set("owner", e.auth.id);
-  }
+  const actor = junctionGetActor(e);
   let original = null;
   try { original = $app.dao().findRecordById(e.collection.name, e.record.id); } catch (_) {}
-  if (e.collection.name === "cv_artifacts" && (!e.auth || e.auth.collection().name !== "_superusers")) {
+  if (!actor.isAdmin && junctionUserScopedCollections.indexOf(e.collection.name) >= 0) {
+    if (original && original.getString("owner")) {
+      e.record.set("owner", original.getString("owner"));
+    } else if (actor.authRecord) {
+      e.record.set("owner", actor.authRecord.id);
+    }
+  }
+  if (e.collection.name === "cv_artifacts" && !actor.isAdmin) {
     ["applications", "responses", "offers"].forEach((field) => {
       if (original) e.record.set(field, original.getInt(field));
     });
     // 3. Koleksi cv_artifacts: Master CV Exclusivity & ATS score calculation
     if (e.record.getBool("isMaster")) {
-      const ownerId = e.record.getString("owner") || (e.auth ? e.auth.id : "");
+      const ownerId = e.record.getString("owner") || (actor.authRecord ? actor.authRecord.id : "");
       if (ownerId) {
         try {
           const dao = $app.dao();
@@ -409,11 +564,11 @@ onRecordBeforeUpdateRequest((e) => {
   if (e.collection.name === "gmail_connections") {
     const access = e.record.getString("accessToken");
     const refresh = e.record.getString("refreshToken");
-    if (access && (!original || access !== original.getString("accessToken"))) {
-      e.record.set("accessToken", encryptToken(access));
+    if (access && (!original || access !== original.getString("accessToken")) && !access.startsWith("enc:")) {
+      e.record.set("accessToken", junctionEncryptToken(access));
     }
-    if (refresh && (!original || refresh !== original.getString("refreshToken"))) {
-      e.record.set("refreshToken", encryptToken(refresh));
+    if (refresh && (!original || refresh !== original.getString("refreshToken")) && !refresh.startsWith("enc:")) {
+      e.record.set("refreshToken", junctionEncryptToken(refresh));
     }
   }
   if (e.collection.name === "applications") {
@@ -470,24 +625,33 @@ onRecordAfterDeleteRequest((e) => {
   }
 }, ...junctionUserScopedCollections);
 
-// 1. Koleksi users: Otomasi preferensi, blokir self-escalation role, & enkripsi token AES-256
+// 1. Koleksi users: Otomasi preferensi, blokir self-escalation role, & enkripsi token AES-256 (PocketBase v0.22)
 onRecordBeforeCreateRequest((e) => {
-  if (!e.auth || e.auth.collection().name !== "_superusers") {
+  const actor = junctionGetActor(e);
+  if (!actor.isAdmin) {
     e.record.set("role", "candidate");
   }
   const token = e.record.getString("telegramBotToken");
   if (token && !token.startsWith("enc:")) {
     e.record.set("telegramBotToken", junctionEncryptToken(token));
   }
-  if (!e.record.getInt("briefingHour")) e.record.set("briefingHour", 8);
+  const rawHour = e.record.get("briefingHour");
+  if (rawHour === null || rawHour === undefined || rawHour === "") {
+    e.record.set("briefingHour", 8);
+  }
   if (!e.record.getString("timezone")) e.record.set("timezone", "Asia/Jakarta");
 }, "users");
 
 onRecordBeforeUpdateRequest((e) => {
+  const actor = junctionGetActor(e);
   let original = null;
   try { original = $app.dao().findRecordById("users", e.record.id); } catch (_) {}
-  if (!e.auth || e.auth.collection().name !== "_superusers") {
+  if (!actor.isAdmin) {
     e.record.set("role", (original && original.getString("role")) || "candidate");
+    if (original) {
+      e.record.set("lastBriefingAt", original.get("lastBriefingAt"));
+      e.record.set("telegramDeliveryStatus", original.getString("telegramDeliveryStatus"));
+    }
   }
   const token = e.record.getString("telegramBotToken");
   if (token === "[CONFIGURED]" && original) {
@@ -497,17 +661,63 @@ onRecordBeforeUpdateRequest((e) => {
   }
 }, "users");
 
+onRecordAfterAuthWithOAuth2Request((e) => {
+  if (!e.record) return;
+  let dirty = false;
+  if (!e.record.getString("role")) {
+    e.record.set("role", "candidate");
+    dirty = true;
+  }
+  const rawHour = e.record.get("briefingHour");
+  if (e.isNewRecord && (rawHour === null || rawHour === undefined || rawHour === "")) {
+    e.record.set("briefingHour", 8);
+    dirty = true;
+  }
+  if (!e.record.getString("timezone")) {
+    e.record.set("timezone", "Asia/Jakarta");
+    dirty = true;
+  }
+  if (!e.record.getString("displayName")) {
+    const fallbackName = (e.oAuth2User && (e.oAuth2User.name || e.oAuth2User.username)) || e.record.getString("name") || "";
+    if (fallbackName) {
+      e.record.set("displayName", String(fallbackName).slice(0, 120));
+      dirty = true;
+    }
+  }
+  if (dirty) {
+    try { $app.dao().saveRecord(e.record); } catch (_) {}
+  }
+}, "users");
+
 // Zero-leakage token stripping:
 // Ensure OAuth accessToken, refreshToken, and telegramBotToken are never exposed to browser responses
+onRecordAfterCreateRequest((e) => {
+  const actor = junctionGetActor(e);
+  if (e.record && !actor.isAdmin) {
+    e.record.set("accessToken", "");
+    e.record.set("refreshToken", "");
+  }
+}, "gmail_connections");
+
+onRecordAfterUpdateRequest((e) => {
+  const actor = junctionGetActor(e);
+  if (e.record && !actor.isAdmin) {
+    e.record.set("accessToken", "");
+    e.record.set("refreshToken", "");
+  }
+}, "gmail_connections");
+
 onRecordViewRequest((e) => {
-  if (e.record && (!e.auth || e.auth.collection().name !== "_superusers")) {
+  const actor = junctionGetActor(e);
+  if (e.record && !actor.isAdmin) {
     e.record.set("accessToken", "");
     e.record.set("refreshToken", "");
   }
 }, "gmail_connections");
 
 onRecordsListRequest((e) => {
-  if (e.records && (!e.auth || e.auth.collection().name !== "_superusers")) {
+  const actor = junctionGetActor(e);
+  if (e.records && !actor.isAdmin) {
     e.records.forEach((record) => {
       record.set("accessToken", "");
       record.set("refreshToken", "");
@@ -516,14 +726,16 @@ onRecordsListRequest((e) => {
 }, "gmail_connections");
 
 onRecordViewRequest((e) => {
-  if (e.record && (!e.auth || e.auth.collection().name !== "_superusers")) {
+  const actor = junctionGetActor(e);
+  if (e.record && !actor.isAdmin) {
     const tg = e.record.getString("telegramBotToken");
     e.record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
   }
 }, "users");
 
 onRecordsListRequest((e) => {
-  if (e.records && (!e.auth || e.auth.collection().name !== "_superusers")) {
+  const actor = junctionGetActor(e);
+  if (e.records && !actor.isAdmin) {
     e.records.forEach((record) => {
       const tg = record.getString("telegramBotToken");
       record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
@@ -613,8 +825,12 @@ function junctionParseRecruitmentEmail(subject, snippet, fromHeader) {
 
 function junctionRefreshGmailAccessToken(dao, conn) {
   const existingAccess = junctionDecryptToken(conn.getString("accessToken"));
-  const expiryStr = conn.getString("tokenExpiry");
-  const isExpired = expiryStr ? new Date(expiryStr).getTime() <= Date.now() + 60000 : false;
+  const expiryStr = (conn.getString("tokenExpiry") || "").trim();
+  const normalizedExpiry = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(expiryStr)
+    ? expiryStr.replace(" ", "T").replace(/\.\d+Z?$/, "") + "Z"
+    : expiryStr;
+  const expiryMs = normalizedExpiry ? Date.parse(normalizedExpiry) : NaN;
+  const isExpired = !Number.isNaN(expiryMs) && expiryMs <= Date.now() + 60000;
   if (existingAccess && !isExpired) {
     return existingAccess;
   }
@@ -850,9 +1066,229 @@ cronAdd("recruitment_sync_sweep", "*/15 * * * *", () => {
   }
 });
 
+function junctionResolveBackendBaseUrl(e, bodyBaseUrl) {
+  const envUrl = ($os.getenv("PUBLIC_PB_URL") || "").trim().replace(/\/+$/, "");
+  if (envUrl) return envUrl;
+
+  const candidate = String(bodyBaseUrl || "").trim().replace(/\/+$/, "");
+  if (candidate && /^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?(\/[a-zA-Z0-9._~/-]*)?$/.test(candidate)) {
+    return candidate;
+  }
+
+  const req = e && typeof e.request === "function" ? e.request() : null;
+  const protoHeader = req && req.header ? String(req.header.get("X-Forwarded-Proto") || "") : "";
+  const hostHeader = req && req.header ? String(req.header.get("X-Forwarded-Host") || req.host || "") : "";
+  const proto = protoHeader || (e && typeof e.scheme === "function" ? e.scheme() : "http") || "http";
+  return hostHeader ? proto + "://" + hostHeader : "http://127.0.0.1:8090";
+}
+
+function junctionResolvePublicAppUrl() {
+  const envUrl = ($os.getenv("PUBLIC_APP_URL") || $os.getenv("APP_URL") || "").trim().replace(/\/+$/, "");
+  if (envUrl) return envUrl;
+  const settings = $app.settings();
+  const appUrl = settings && settings.meta && settings.meta.appUrl ? String(settings.meta.appUrl).trim().replace(/\/+$/, "") : "";
+  return appUrl || "https://43.156.236.102/applyflow";
+}
+
+function junctionSignGmailState(payloadObj) {
+  const encoded = junctionBase64UrlEncode(JSON.stringify(payloadObj));
+  const sig = junctionHmacSha256Hex(junctionUtf8Bytes(encoded), junctionUtf8Bytes(junctionGetEncryptionKey()));
+  return encoded + "." + sig;
+}
+
+function junctionVerifyGmailState(stateStr) {
+  const parts = String(stateStr || "").split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const expectedSig = junctionHmacSha256Hex(junctionUtf8Bytes(parts[0]), junctionUtf8Bytes(junctionGetEncryptionKey()));
+  if (!$security.equal(expectedSig, parts[1].toLowerCase())) return null;
+  try {
+    const parsed = JSON.parse(junctionBase64UrlDecode(parts[0]));
+    if (!parsed || !parsed.uid || !parsed.exp || Number(parsed.exp) < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+routerAdd("GET", "/api/junction/auth/capabilities", (e) => {
+  const botToken = ($os.getenv("TELEGRAM_BOT_TOKEN") || "").trim();
+  const clientId = ($os.getenv("GOOGLE_OAUTH_CLIENT_ID") || "").trim();
+  const clientSecret = ($os.getenv("GOOGLE_OAUTH_CLIENT_SECRET") || "").trim();
+  const telegramEnabled = Boolean(botToken && botToken !== "your_telegram_bot_token" && botToken.indexOf(":") > 0);
+  const gmailOAuthEnabled = Boolean(clientId && clientSecret);
+  return e.json(200, {
+    telegramEnabled: telegramEnabled,
+    gmailOAuthEnabled: gmailOAuthEnabled,
+  });
+});
+
+routerAdd("POST", "/api/junction/gmail/oauth/init", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = reqInfo && reqInfo.authRecord;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  const clientId = ($os.getenv("GOOGLE_OAUTH_CLIENT_ID") || "").trim();
+  const clientSecret = ($os.getenv("GOOGLE_OAUTH_CLIENT_SECRET") || "").trim();
+  if (!clientId || !clientSecret) {
+    throw new BadRequestError("GOOGLE_OAUTH_CLIENT_ID dan GOOGLE_OAUTH_CLIENT_SECRET belum dikonfigurasi di server.");
+  }
+
+  const bodyData = (reqInfo && reqInfo.data) || {};
+  const backendBase = junctionResolveBackendBaseUrl(e, bodyData.pbBaseUrl);
+  const redirectUri = backendBase + "/api/junction/gmail/oauth/callback";
+  const rawOrigin = String(bodyData.returnOrigin || "").trim();
+  const safeOrigin = /^(https?:\/\/[a-zA-Z0-9.-]+(:\d+)?|capacitor:\/\/localhost)$/i.test(rawOrigin)
+    ? rawOrigin
+    : junctionResolvePublicAppUrl().replace(/^(https?:\/\/[^/]+).*$/, "$1");
+  const platform = bodyData.platform === "capacitor" ? "capacitor" : "web";
+
+  const state = junctionSignGmailState({
+    uid: user.id,
+    redirectUri: redirectUri,
+    returnOrigin: safeOrigin,
+    platform: platform,
+    exp: Math.floor(Date.now() / 1000) + 600,
+    nonce: $security.randomString(16),
+  });
+
+  const authUrl =
+    "https://accounts.google.com/o/oauth2/v2/auth" +
+    "?client_id=" + encodeURIComponent(clientId) +
+    "&redirect_uri=" + encodeURIComponent(redirectUri) +
+    "&response_type=code" +
+    "&scope=" + encodeURIComponent("https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/userinfo.email") +
+    "&access_type=offline" +
+    "&prompt=consent" +
+    "&include_granted_scopes=true" +
+    "&state=" + encodeURIComponent(state);
+
+  return e.json(200, { authUrl: authUrl, redirectUri: redirectUri });
+}, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
+
+routerAdd("GET", "/api/junction/gmail/oauth/callback", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const query = (reqInfo && reqInfo.query) || {};
+  const stateData = junctionVerifyGmailState(query.state);
+
+  const renderResultPage = (status, emailOrErr, stateObj) => {
+    const returnOrigin = (stateObj && stateObj.returnOrigin) || "*";
+    const isCap = stateObj && stateObj.platform === "capacitor";
+    const safeMsg = junctionEscapeHtml(emailOrErr || "");
+    if (isCap) {
+      const deepUrl =
+        "com.applyflow.app://gmail-callback?status=" + encodeURIComponent(status) +
+        (status === "success" ? "&email=" + encodeURIComponent(emailOrErr || "") : "&message=" + encodeURIComponent(emailOrErr || ""));
+      return e.html(
+        status === "success" ? 200 : 400,
+        "<!doctype html><html><head><meta charset='utf-8'><title>ApplyFlow Gmail Sync</title></head>" +
+          "<body style='font-family:sans-serif;padding:24px;text-align:center'>" +
+          "<h2>" + (status === "success" ? "Gmail Terhubung" : "Gagal Menghubungkan Gmail") + "</h2>" +
+          "<p>" + safeMsg + "</p>" +
+          "<p><a href='" + junctionEscapeHtml(deepUrl) + "'>Kembali ke Aplikasi ApplyFlow</a></p>" +
+          "<script>window.location.replace(" + JSON.stringify(deepUrl) + ");</script>" +
+          "</body></html>"
+      );
+    }
+
+    const payloadJson = JSON.stringify({
+      type: "applyflow-gmail-oauth",
+      status: status,
+      email: status === "success" ? emailOrErr : "",
+      message: status === "error" ? emailOrErr : "",
+    });
+    return e.html(
+      status === "success" ? 200 : 400,
+      "<!doctype html><html><head><meta charset='utf-8'><title>ApplyFlow Gmail Sync</title></head>" +
+        "<body style='font-family:sans-serif;padding:24px;text-align:center'>" +
+        "<h2>" + (status === "success" ? "Gmail Berhasil Terhubung" : "OAuth Gmail Dibatalkan") + "</h2>" +
+        "<p>" + safeMsg + "</p>" +
+        "<script>" +
+        "try { if (window.opener) { window.opener.postMessage(" + payloadJson + ", " + JSON.stringify(returnOrigin) + "); } } catch(_) {}" +
+        "setTimeout(function(){ try { window.close(); } catch(_) {} }, 350);" +
+        "</script>" +
+        "</body></html>"
+    );
+  };
+
+  if (!stateData) {
+    return renderResultPage("error", "Sesi state OAuth tidak valid atau telah kedaluwarsa. Silakan ulangi dari Pengaturan.", null);
+  }
+  if (query.error) {
+    return renderResultPage("error", "Otorisasi Google dibatalkan: " + String(query.error), stateData);
+  }
+  const code = String(query.code || "").trim();
+  if (!code) {
+    return renderResultPage("error", "Kode otorisasi Google tidak ditemukan.", stateData);
+  }
+
+  const clientId = ($os.getenv("GOOGLE_OAUTH_CLIENT_ID") || "").trim();
+  const clientSecret = ($os.getenv("GOOGLE_OAUTH_CLIENT_SECRET") || "").trim();
+  if (!clientId || !clientSecret) {
+    return renderResultPage("error", "GOOGLE_OAUTH_CLIENT_ID/SECRET tidak tersedia di server.", stateData);
+  }
+
+  try {
+    const tokenForm =
+      "code=" + encodeURIComponent(code) +
+      "&client_id=" + encodeURIComponent(clientId) +
+      "&client_secret=" + encodeURIComponent(clientSecret) +
+      "&redirect_uri=" + encodeURIComponent(stateData.redirectUri) +
+      "&grant_type=authorization_code";
+    const tokenRes = $http.send({
+      method: "POST",
+      url: "https://oauth2.googleapis.com/token",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: tokenForm,
+      timeout: 20,
+    });
+    if (tokenRes.statusCode < 200 || tokenRes.statusCode >= 300 || !tokenRes.json || !tokenRes.json.access_token) {
+      return renderResultPage("error", "Gagal menukar kode OAuth Google (HTTP " + tokenRes.statusCode + ").", stateData);
+    }
+
+    const accessToken = String(tokenRes.json.access_token);
+    const refreshToken = String(tokenRes.json.refresh_token || "");
+    const expiresIn = Number(tokenRes.json.expires_in || 3500);
+    const tokenExpiry = new Date(Date.now() + expiresIn * 1000).toISOString();
+
+    const dao = $app.dao();
+    const userRecord = dao.findRecordById("users", stateData.uid);
+    let gmailEmail = userRecord.getString("email");
+    try {
+      const profileRes = $http.send({
+        method: "GET",
+        url: "https://www.googleapis.com/oauth2/v2/userinfo",
+        headers: { Authorization: "Bearer " + accessToken },
+        timeout: 15,
+      });
+      if (profileRes.statusCode >= 200 && profileRes.statusCode < 300 && profileRes.json && profileRes.json.email) {
+        gmailEmail = String(profileRes.json.email).trim();
+      }
+    } catch (_) {}
+
+    const existing = dao.findRecordsByFilter("gmail_connections", "owner = {:owner}", "", 1, 0, { owner: stateData.uid });
+    const conn = existing.length > 0 ? existing[0] : new Record(dao.findCollectionByNameOrId("gmail_connections"));
+    conn.set("owner", stateData.uid);
+    conn.set("email", gmailEmail);
+    conn.set("accessToken", junctionEncryptToken(accessToken));
+    if (refreshToken) {
+      conn.set("refreshToken", junctionEncryptToken(refreshToken));
+    }
+    conn.set("tokenExpiry", tokenExpiry);
+    conn.set("syncStatus", "idle");
+    if (existing.length === 0) conn.set("autoCreateApplication", true);
+    dao.saveRecord(conn);
+
+    return renderResultPage("success", gmailEmail, stateData);
+  } catch (err) {
+    return renderResultPage("error", "Kesalahan memproses callback Gmail: " + String(err && err.message ? err.message : err), stateData);
+  }
+});
+
 routerAdd("POST", "/api/junction/gmail/connect", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const bodyData = (reqInfo && reqInfo.data) || {};
@@ -893,7 +1329,7 @@ routerAdd("POST", "/api/junction/gmail/connect", (e) => {
 
 routerAdd("POST", "/api/junction/gmail/sync", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const dao = $app.dao();
@@ -915,7 +1351,7 @@ routerAdd("POST", "/api/junction/gmail/sync", (e) => {
 
 routerAdd("POST", "/api/junction/gmail/disconnect", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const dao = $app.dao();
@@ -927,7 +1363,7 @@ routerAdd("POST", "/api/junction/gmail/disconnect", (e) => {
 
 routerAdd("POST", "/api/junction/team/invite", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const bodyData = (reqInfo && reqInfo.data) || {};
@@ -965,7 +1401,10 @@ routerAdd("POST", "/api/junction/team/invite", (e) => {
   try {
     const settings = $app.settings();
     if (settings && settings.smtp && settings.smtp.enabled) {
-      const inviter = user.getString("displayName") || user.getString("email") || "Pemilik Workspace";
+      const inviter = user.getString("displayName") || user.getString("name") || user.getString("email") || "Pemilik Workspace";
+      const safeNameHtml = junctionEscapeHtml(name);
+      const safeInviterHtml = junctionEscapeHtml(inviter);
+      const safeRoleHtml = junctionEscapeHtml(safeRole);
       const message = new MailerMessage({
         from: {
           address: settings.meta.senderAddress || "noreply@applyflow.local",
@@ -974,8 +1413,8 @@ routerAdd("POST", "/api/junction/team/invite", (e) => {
         to: [{ address: email }],
         subject: "Undangan Kolaborasi Workspace ApplyFlow (" + safeRole + ")",
         html:
-          "<p>Halo <b>" + name + "</b>,</p>" +
-          "<p><b>" + inviter + "</b> mengundang Anda bergabung ke ruang kerja ApplyFlow dengan peran <b>" + safeRole + "</b>.</p>" +
+          "<p>Halo <b>" + safeNameHtml + "</b>,</p>" +
+          "<p><b>" + safeInviterHtml + "</b> mengundang Anda bergabung ke ruang kerja ApplyFlow dengan peran <b>" + safeRoleHtml + "</b>.</p>" +
           "<p>Silakan masuk ke aplikasi atau hubungi pemilik workspace untuk mengakses ruang kerja terkait.</p>",
       });
       $app.newMailClient().send(message);
@@ -1044,7 +1483,7 @@ cronAdd("detect_stale_ghosted_applications", "0 2 * * *", () => {
 // P2: Server-side Dynamic AI Proxy Endpoint for Job Hunter JD Analysis
 routerAdd("POST", "/api/junction/hunter/analyze", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const bodyData = (reqInfo && reqInfo.data) || {};
@@ -1112,7 +1551,7 @@ routerAdd("POST", "/api/junction/hunter/analyze", (e) => {
 
 routerAdd("GET", "/api/junction/telegram/config", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   return e.json(200, {
@@ -1128,7 +1567,7 @@ routerAdd("GET", "/api/junction/telegram/config", (e) => {
 
 routerAdd("POST", "/api/junction/telegram/config", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const bodyData = (reqInfo && reqInfo.data) || {};
@@ -1172,7 +1611,7 @@ routerAdd("POST", "/api/junction/telegram/config", (e) => {
 
 routerAdd("POST", "/api/junction/telegram/send", (e) => {
   const reqInfo = $apis.requestInfo(e);
-  const user = (reqInfo && reqInfo.authRecord) || e.auth;
+  const user = reqInfo && reqInfo.authRecord;
   if (!user) throw new UnauthorizedError("Authentication required.");
 
   const bodyData = (reqInfo && reqInfo.data) || {};
@@ -1181,13 +1620,21 @@ routerAdd("POST", "/api/junction/telegram/send", (e) => {
   const parseMode = String(bodyData.parseMode || "HTML");
   const rawProvided = String(bodyData.botToken || "").trim();
   const providedToken = rawProvided && rawProvided !== "[CONFIGURED]" ? rawProvided : "";
+  if (providedToken && !/^\d+:[A-Za-z0-9_-]{20,}$/.test(providedToken)) {
+    throw new BadRequestError("Format botToken Telegram tidak valid.");
+  }
   const storedUserToken = junctionDecryptToken(user.getString("telegramBotToken"));
   const hasPersonalToken = Boolean(providedToken || storedUserToken);
   const token = providedToken || storedUserToken || $os.getenv("TELEGRAM_BOT_TOKEN");
 
   if (!chatId) throw new BadRequestError("chatId is required");
   if (!text) throw new BadRequestError("message is required");
-  if (!token) throw new BadRequestError("Telegram botToken must be provided or configured in server environment (TELEGRAM_BOT_TOKEN).");
+  if (!token || token === "your_telegram_bot_token") {
+    throw new BadRequestError("Telegram botToken must be provided or configured in server environment (TELEGRAM_BOT_TOKEN).");
+  }
+  if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(token)) {
+    throw new BadRequestError("Format Telegram botToken tidak valid.");
+  }
 
   // Anti-relay protection: Prevent arbitrary message dispatching via the server's shared bot token
   const userChatId = String(user.getString("telegramChatId") || "").trim();
@@ -1416,31 +1863,74 @@ cronAdd("interview_urgent_reminders", "*/15 * * * *", () => {
 });
 
 routerAdd("POST", "/api/junction/telegram", (e) => {
-  const botToken = $os.getenv("TELEGRAM_BOT_TOKEN");
-  if (!botToken) throw new InternalServerError("Telegram login is not configured");
+  const botToken = ($os.getenv("TELEGRAM_BOT_TOKEN") || "").trim();
+  if (!botToken || botToken === "your_telegram_bot_token") {
+    throw new ApiError(500, "Telegram login is not configured");
+  }
   const reqInfo = $apis.requestInfo(e);
   const data = (reqInfo && reqInfo.data) || {};
   const authDate = Number(data.auth_date || 0);
-  const receivedHash = String(data.hash || "");
-  if (!data.id || !authDate || !receivedHash || Math.abs(Date.now() / 1000 - authDate) > 300) throw new BadRequestError("Invalid Telegram login payload");
-  const keys = ["auth_date", "first_name", "id", "last_name", "photo_url", "username"];
-  const checkString = keys.filter((key) => data[key] !== undefined && data[key] !== "").map((key) => key + "=" + data[key]).join("\n");
-  const expectedHash = $security.hs256(checkString, $security.sha256(botToken));
-  if (!$security.equal(expectedHash, receivedHash)) throw new UnauthorizedError("Invalid Telegram login signature");
-  const email = "telegram_" + data.id + "@telegram.local";
-  let record;
+  const receivedHash = String(data.hash || "").trim().toLowerCase();
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!data.id || !authDate || !receivedHash || Math.abs(nowSec - authDate) > 300 || !/^[0-9a-f]{64}$/.test(receivedHash)) {
+    throw new BadRequestError("Invalid Telegram login payload");
+  }
+  const checkString = Object.keys(data)
+    .filter((key) => key !== "hash" && data[key] !== undefined && data[key] !== null && data[key] !== "")
+    .sort()
+    .map((key) => key + "=" + String(data[key]))
+    .join("\n");
+  const secretKeyBytes = junctionSha256Bytes(junctionUtf8Bytes(botToken));
+  const expectedHash = junctionHmacSha256Hex(junctionUtf8Bytes(checkString), secretKeyBytes);
+  if (!$security.equal(expectedHash, receivedHash)) {
+    throw new UnauthorizedError("Invalid Telegram login signature");
+  }
+
+  const tgIdStr = String(data.id).trim();
+  const email = "telegram_" + tgIdStr + "@telegram.local";
   const dao = $app.dao();
-  try { record = dao.findAuthRecordByEmail("users", email); } catch (_) {
+  let record = null;
+  try {
+    record = dao.findFirstRecordByFilter("users", "telegramChatId = {:tid}", { tid: tgIdStr });
+  } catch (_) {}
+  if (!record) {
+    try { record = dao.findAuthRecordByEmail("users", email); } catch (_) {}
+  }
+  if (!record) {
     record = new Record(dao.findCollectionByNameOrId("users"));
     record.setEmail(email);
-    record.setRandomPassword();
-    record.set("displayName", [data.first_name, data.last_name].filter(Boolean).join(" "));
+    record.setPassword($security.randomString(32));
+    const tgName = [data.first_name, data.last_name].filter(Boolean).join(" ").trim() || (data.username ? "@" + String(data.username) : "Telegram User");
+    record.set("displayName", tgName.slice(0, 120));
+    record.set("name", tgName.slice(0, 120));
+    record.set("telegramChatId", tgIdStr);
+    record.set("role", "candidate");
+    record.set("briefingHour", 8);
+    record.set("timezone", "Asia/Jakarta");
     record.setVerified(true);
     dao.saveRecord(record);
   }
-  return $apis.recordAuthResponse(e, record, "email");
+  return $apis.recordAuthResponse($app, e, record, "email");
 }, $apis.requireGuestOnly(), $apis.bodyLimit(16 * 1024));
 
 onRecordBeforeAuthWithPasswordRequest((e) => {
   if ($os.getenv("REQUIRE_EMAIL_VERIFICATION") === "true" && e.record && !e.record.verified()) throw new ForbiddenError("Email verification is required.");
+}, "users");
+
+onMailerBeforeRecordVerificationSend((e) => {
+  if (!e.message || !e.meta || !e.meta.token) return;
+  const appUrl = junctionResolvePublicAppUrl();
+  const targetUrl = appUrl + "/?verify=" + encodeURIComponent(String(e.meta.token));
+  if (e.message.html) {
+    e.message.html = e.message.html.replace(/https?:\/\/[^"'\s]+\/_\/#\/auth\/confirm-verification\/[A-Za-z0-9._-]+/g, targetUrl);
+  }
+}, "users");
+
+onMailerBeforeRecordResetPasswordSend((e) => {
+  if (!e.message || !e.meta || !e.meta.token) return;
+  const appUrl = junctionResolvePublicAppUrl();
+  const targetUrl = appUrl + "/?reset=" + encodeURIComponent(String(e.meta.token));
+  if (e.message.html) {
+    e.message.html = e.message.html.replace(/https?:\/\/[^"'\s]+\/_\/#\/auth\/confirm-password-reset\/[A-Za-z0-9._-]+/g, targetUrl);
+  }
 }, "users");

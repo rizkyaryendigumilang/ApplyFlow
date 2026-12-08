@@ -5,6 +5,11 @@ import {
   type ExtractedJobLink,
   type JobPlatform,
 } from '../lib/job-scout-engine.ts';
+import {
+  getCurrentBrowserUserId,
+  readScopedJson,
+  writeScopedJson,
+} from '../lib/storage-scope.ts';
 
 export const SCRAPED_JOBS_STORAGE_KEY = 'applyflow_scraped_jobs_v1';
 
@@ -24,16 +29,21 @@ export function loadStoredScrapedJobs(storage?: Storage): ScrapedJob[] {
   const store = storage || (typeof window !== 'undefined' ? window.localStorage : undefined);
   if (!store) return [];
 
-  try {
-    const raw = store.getItem(SCRAPED_JOBS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed;
+  const uid = storage ? null : getCurrentBrowserUserId();
+  const scoped = readScopedJson<ScrapedJob[] | null>(SCRAPED_JOBS_STORAGE_KEY, null, store, uid);
+  if (Array.isArray(scoped)) return scoped;
+
+  // Allow explicit custom test storage instances passed by unit tests using bare key
+  if (storage) {
+    try {
+      const raw = store.getItem(SCRAPED_JOBS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
       }
+    } catch {
+      // Graceful fallback
     }
-  } catch {
-    // Graceful fallback on malformed JSON
   }
   return [];
 }
@@ -42,11 +52,8 @@ export function saveStoredScrapedJobs(jobs: ScrapedJob[], storage?: Storage): vo
   const store = storage || (typeof window !== 'undefined' ? window.localStorage : undefined);
   if (!store) return;
 
-  try {
-    store.setItem(SCRAPED_JOBS_STORAGE_KEY, JSON.stringify(jobs));
-  } catch (err) {
-    console.warn('Could not persist scraped jobs to storage:', err);
-  }
+  const uid = storage ? null : getCurrentBrowserUserId();
+  writeScopedJson(SCRAPED_JOBS_STORAGE_KEY, jobs, store, uid);
 }
 
 export function addScrapedJobItem(
@@ -236,7 +243,7 @@ export function useScrapedJobs() {
         try {
           const ctx = await getAuthedPb();
           if (!ctx) return;
-          let recordId = id.startsWith('scout_') ? '' : id;
+          let recordId = id.startsWith('scout_') || id.startsWith('scraped_') ? '' : id;
           if (!recordId && target?.url) {
             const found = await ctx.pb.collection('scraped_jobs').getList<ScrapedJobRecordLike>(1, 1, {
               filter: `url = "${target.url.replace(/"/g, '\\"')}"`,
@@ -264,7 +271,7 @@ export function useScrapedJobs() {
         try {
           const ctx = await getAuthedPb();
           if (!ctx) return;
-          let recordId = id.startsWith('scout_') ? '' : id;
+          let recordId = id.startsWith('scout_') || id.startsWith('scraped_') ? '' : id;
           if (!recordId && target?.url) {
             const found = await ctx.pb.collection('scraped_jobs').getList<ScrapedJobRecordLike>(1, 1, {
               filter: `url = "${target.url.replace(/"/g, '\\"')}"`,
@@ -307,6 +314,7 @@ export function useScrapedJobs() {
 
   useEffect(() => {
     let cancelled = false;
+    setScrapedJobs(loadStoredScrapedJobs());
     const loadFromPb = async () => {
       try {
         const ctx = await getAuthedPb();
@@ -320,7 +328,7 @@ export function useScrapedJobs() {
         setScrapedJobs(mapped);
         saveStoredScrapedJobs(mapped);
       } catch {
-        // Fallback to localStorage cache
+        // Fallback to scoped local cache only for current user
       }
     };
     void loadFromPb();
@@ -330,10 +338,12 @@ export function useScrapedJobs() {
     };
     if (typeof window !== 'undefined') {
       window.addEventListener('applyflow_scraped_jobs_changed', handleStorageChange);
+      window.addEventListener('junction-session-cleared', handleStorageChange);
       window.addEventListener('storage', handleStorageChange);
       return () => {
         cancelled = true;
         window.removeEventListener('applyflow_scraped_jobs_changed', handleStorageChange);
+        window.removeEventListener('junction-session-cleared', handleStorageChange);
         window.removeEventListener('storage', handleStorageChange);
       };
     }

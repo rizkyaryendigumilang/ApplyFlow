@@ -80,7 +80,9 @@ export const TwentySidebar: React.FC<TwentySidebarProps> = ({
   const { t } = useI18n();
   const offline = isOfflineMode();
   const resolvedName =
-    (pb.authStore.model?.displayName as string) || (offline ? 'Mode Lokal' : 'Akun');
+    (pb.authStore.model?.displayName as string) ||
+    (pb.authStore.model?.name as string) ||
+    (offline ? 'Mode Lokal' : 'Akun');
   const resolvedEmail =
     userEmail || (pb.authStore.model?.email as string) || (offline ? 'Penyimpanan Lokal' : '');
   const resolvedInitials =

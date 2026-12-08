@@ -9,6 +9,7 @@ import type {
 } from './pb-types';
 import { parsePaySummary, sanitizeUrl } from './utils.ts';
 import { escapeICSText, formatICSDate } from './ics-calendar.ts';
+import { getCurrentBrowserUserId, readScopedJson, writeScopedJson } from './storage-scope.ts';
 
 export interface BackupDataPayload {
   applications: Application[];
@@ -318,23 +319,18 @@ export interface AutoBackupSnapshot {
 }
 
 export function getAutoBackupConfig(): AutoBackupConfig {
-  try {
-    const raw = localStorage.getItem(AUTO_BACKUP_CONFIG_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (_) {}
-  return {
-    enabled: true,
-    frequency: 'realtime',
-    defaultFormat: 'csv',
-  };
+  return readScopedJson<AutoBackupConfig>(
+    AUTO_BACKUP_CONFIG_KEY,
+    { enabled: true, frequency: 'realtime', defaultFormat: 'csv' },
+    undefined,
+    getCurrentBrowserUserId()
+  );
 }
 
 export function saveAutoBackupConfig(cfg: Partial<AutoBackupConfig>): AutoBackupConfig {
   const current = getAutoBackupConfig();
   const updated = { ...current, ...cfg };
-  try {
-    localStorage.setItem(AUTO_BACKUP_CONFIG_KEY, JSON.stringify(updated));
-  } catch (_) {}
+  writeScopedJson(AUTO_BACKUP_CONFIG_KEY, updated, undefined, getCurrentBrowserUserId());
   return updated;
 }
 
@@ -348,7 +344,7 @@ export function saveAutoBackupSnapshot(data: BackupDataPayload): AutoBackupSnaps
       applicationCount: data.applications?.length || 0,
       payload: data,
     };
-    localStorage.setItem(AUTO_BACKUP_STORAGE_KEY, JSON.stringify(snapshot));
+    writeScopedJson(AUTO_BACKUP_STORAGE_KEY, snapshot, undefined, getCurrentBrowserUserId());
     saveAutoBackupConfig({ lastSyncedAt: snapshot.timestamp });
     return snapshot;
   } catch (err) {
@@ -358,11 +354,12 @@ export function saveAutoBackupSnapshot(data: BackupDataPayload): AutoBackupSnaps
 }
 
 export function getLatestAutoBackupSnapshot(): AutoBackupSnapshot | null {
-  try {
-    const raw = localStorage.getItem(AUTO_BACKUP_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch (_) {}
-  return null;
+  return readScopedJson<AutoBackupSnapshot | null>(
+    AUTO_BACKUP_STORAGE_KEY,
+    null,
+    undefined,
+    getCurrentBrowserUserId()
+  );
 }
 
 export function downloadLatestAutoBackup(preferredFormat?: 'csv' | 'json') {

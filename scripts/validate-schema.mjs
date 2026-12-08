@@ -7,10 +7,24 @@ const migration = (await Promise.all(migrationFiles.map(name => readFile(new URL
 const byName = new Map(collections.map((collection) => [collection.name, collection]));
 
 assert.equal(byName.get('users')?.type, 'auth');
+const usersCol = byName.get('users');
+assert.equal(Object.hasOwn(usersCol, 'manageRule'), false, 'users must not keep conflicting top-level manageRule');
+assert.equal(usersCol.options?.manageRule, null, 'users.options.manageRule must stay null (admin-only)');
+assert.match(String(usersCol.createRule), /@request\.data\.role:isset\s*=\s*false/);
+assert.match(String(usersCol.updateRule), /@request\.data\.role:changed\s*=\s*false/);
+assert.match(String(usersCol.updateRule), /@request\.data\.lastBriefingAt:changed\s*=\s*false/);
+assert.match(String(usersCol.updateRule), /@request\.data\.telegramDeliveryStatus:changed\s*=\s*false/);
+const avatarField = usersCol.schema.find((field) => field.name === 'avatar');
+assert.equal(avatarField?.options?.mimeTypes?.includes('image/svg+xml'), false, 'users.avatar must exclude SVG upload');
+
 for (const name of ['applications', 'interviews', 'cv_artifacts', 'applyflow_drafts', 'candidate_profiles', 'job_leads', 'gmail_connections', 'application_events', 'recruitment_notifications', 'offers', 'professional_contacts', 'scraped_jobs', 'team_members']) {
   const collection = byName.get(name);
   assert.ok(collection, `${name} collection is missing`);
-  assert.match(collection.listRule, /@request\.auth\.id/);
+  for (const ruleName of ['listRule', 'viewRule', 'createRule', 'updateRule', 'deleteRule']) {
+    assert.match(String(collection[ruleName]), /@request\.auth\.id\s*!=\s*""/, `${name}.${ruleName} must require authenticated user`);
+    assert.match(String(collection[ruleName]), /owner\s*=\s*@request\.auth\.id/, `${name}.${ruleName} must restrict owner`);
+  }
+  assert.match(String(collection.updateRule), /@request\.data\.owner:changed\s*=\s*false/, `${name}.updateRule must forbid owner reassignment`);
   assert.ok(collection.schema.some((field) => field.name === 'owner'), `${name}.owner is missing`);
 }
 assert.equal(byName.get('applications').schema.find((field) => field.name === 'cvArtifact').options.collectionId, 'cv_artifacts');

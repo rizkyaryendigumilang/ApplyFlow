@@ -99,7 +99,7 @@ export function AutoJobScoutView({
   const [notification, setNotification] = useState<string | null>(null);
 
   // Active query to run
-  const activeQuery = customQuery.trim() || selectedRole;
+  const activeQuery = customQuery.trim() || selectedRole || profile.targetRoles?.[0] || '';
 
   const handleCreateCustomPlatform = (e: React.FormEvent) => {
     e.preventDefault();
@@ -585,7 +585,7 @@ export function AutoJobScoutView({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all shadow-2xs active:scale-[0.98]"
               >
                 <Plus size={13} />
-                <span>+ Tambah Platform Kustom</span>
+                <span>Tambah Platform Kustom</span>
               </button>
 
               <button

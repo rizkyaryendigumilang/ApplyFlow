@@ -65,17 +65,27 @@ export function SettingsView({
   const { profile, saveProfile } = useCandidateProfile();
   const { preferences, updatePreferences, resetPreferences, savedStatus } = usePreferences();
 
+  const authDisplayName =
+    (pb.authStore.model?.displayName as string) ||
+    (pb.authStore.model?.name as string) ||
+    '';
   const [accountName, setAccountName] = useState(
     profile.fullName ||
-      (pb.authStore.model?.displayName && pb.authStore.model.displayName !== 'Administrator'
-        ? pb.authStore.model.displayName
-        : 'Kandidat')
+      (authDisplayName && authDisplayName !== 'Administrator' ? authDisplayName : 'Kandidat')
   );
-  const [accountEmail] = useState((pb.authStore.model?.email as string) || 'Mode Lokal');
+  const [accountEmail, setAccountEmail] = useState(
+    (pb.authStore.model?.email as string) || 'Mode Lokal'
+  );
 
   useEffect(() => {
     if (profile.fullName) setAccountName(profile.fullName);
   }, [profile.fullName]);
+
+  useEffect(() => {
+    return pb.authStore.onChange(() => {
+      setAccountEmail((pb.authStore.model?.email as string) || 'Mode Lokal');
+    });
+  }, []);
 
   const userInitials =
     (accountName || 'Kandidat')
@@ -187,7 +197,7 @@ export function SettingsView({
           </div>
         </aside>
 
-        <main className="settings-content">
+        <section className="settings-content">
           <ErrorBoundary key={activeSection}>
             {activeSection === 'account' && (
               <SettingsAccountTab
@@ -246,7 +256,7 @@ export function SettingsView({
 
             {activeSection === 'about' && <SettingsAboutTab />}
           </ErrorBoundary>
-        </main>
+        </section>
       </div>
 
       {showAtsResumeModal && (

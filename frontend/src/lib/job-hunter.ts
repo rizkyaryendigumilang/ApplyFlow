@@ -162,7 +162,10 @@ export function evaluateJobFit(
   if (matchScore < 60) cons.push('Low overall alignment with candidate target profile');
 
   // 7. Strategic Cover Angle (for ApplyFlow handoff)
-  let suggestedAngle = `Highlight your proven experience in ${matchedSkills.slice(0, 3).join(', ')} and emphasize direct value delivery for ${safeCompany}.`;
+  let suggestedAngle =
+    matchedSkills.length > 0
+      ? `Highlight your proven experience in ${matchedSkills.slice(0, 3).join(', ')} and emphasize direct value delivery for ${safeCompany}.`
+      : `Highlight your relevant technical foundations, adaptability, and direct value delivery for ${safeCompany}.`;
   if (missingSkills.length > 0) {
     suggestedAngle += ` Proactively address ${missingSkills[0]} by framing your fast learning agility and transferable architectural experience.`;
   }

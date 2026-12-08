@@ -30,7 +30,10 @@ export function UserManagementView() {
 
   const ownerRow: TeamMemberDisplay = {
     id: 'usr-owner',
-    name: (pb.authStore.model?.displayName as string) || 'Pemilik Akun',
+    name:
+      (pb.authStore.model?.displayName as string) ||
+      (pb.authStore.model?.name as string) ||
+      'Pemilik Akun',
     email: (pb.authStore.model?.email as string) || 'Mode Lokal (Offline)',
     role: 'Admin',
     status: 'Active',
@@ -329,8 +332,14 @@ export function UserManagementView() {
                   Akun: {(pb.authStore.model?.email as string) || 'Tanpa sesi server'} · Endpoint: {pb.baseUrl}
                 </span>
               </div>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
-                Aktif
+              <span
+                className={
+                  pb.authStore.isValid
+                    ? 'px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                    : 'px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                }
+              >
+                {pb.authStore.isValid ? 'Terhubung' : 'Mode Lokal'}
               </span>
             </div>
 

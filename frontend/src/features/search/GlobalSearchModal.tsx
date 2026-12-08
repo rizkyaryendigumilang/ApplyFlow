@@ -17,6 +17,8 @@ import {
 import { cn } from '../../lib/cn';
 import type { Application, Interview, JobLead } from '../../lib/pb-types';
 import { idr } from '../../lib/utils';
+import { getActiveUserId } from '../../lib/pocketbase';
+import { readScopedJson, removeScopedKey, writeScopedJson } from '../../lib/storage-scope';
 import { filterAndSortApplications, type SortOption } from './search-helpers';
 
 export interface GlobalSearchModalProps {
@@ -29,7 +31,7 @@ export interface GlobalSearchModalProps {
   onSelectLead?: (lead: JobLead) => void;
 }
 
-const DEFAULT_RECENT_SEARCHES = ['Remote', 'Hybrid', 'Interview'];
+const DEFAULT_RECENT_SEARCHES: string[] = [];
 
 export function GlobalSearchModal({
   isOpen,
@@ -46,14 +48,9 @@ export function GlobalSearchModal({
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [savedView, setSavedView] = useState<string | null>(null);
 
-  const [recentSearches, setRecentSearches] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('junction_recent_searches');
-      return saved ? JSON.parse(saved) : DEFAULT_RECENT_SEARCHES;
-    } catch {
-      return DEFAULT_RECENT_SEARCHES;
-    }
-  });
+  const [recentSearches, setRecentSearches] = useState<string[]>(() =>
+    readScopedJson<string[]>('junction_recent_searches', DEFAULT_RECENT_SEARCHES, undefined, getActiveUserId())
+  );
 
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -81,20 +78,12 @@ export function GlobalSearchModal({
     if (!trimmed) return;
     const filtered = [trimmed, ...recentSearches.filter((s) => s !== trimmed)].slice(0, 6);
     setRecentSearches(filtered);
-    try {
-      localStorage.setItem('junction_recent_searches', JSON.stringify(filtered));
-    } catch {
-      // ignore
-    }
+    writeScopedJson('junction_recent_searches', filtered, undefined, getActiveUserId());
   };
 
   const clearRecents = () => {
     setRecentSearches([]);
-    try {
-      localStorage.removeItem('junction_recent_searches');
-    } catch {
-      // ignore
-    }
+    removeScopedKey('junction_recent_searches', undefined, getActiveUserId());
   };
 
   // Saved views filter logic

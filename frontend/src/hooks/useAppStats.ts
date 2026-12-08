@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Application, Interview, JobLead } from '../lib/pb-types';
+import { getActiveUserId } from '../lib/pocketbase';
+import { readScopedJson } from '../lib/storage-scope';
 import { daysSince, responseRate } from '../lib/utils';
 
 function getReadNotificationsMap(): Record<string, boolean> {
-  try {
-    const raw = localStorage.getItem('junction_read_notifications');
-    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
-  } catch {
-    return {};
-  }
+  return readScopedJson<Record<string, boolean>>('junction_read_notifications', {}, undefined, getActiveUserId());
 }
 
 export type AppMetricTuple = [string, string | number, string];

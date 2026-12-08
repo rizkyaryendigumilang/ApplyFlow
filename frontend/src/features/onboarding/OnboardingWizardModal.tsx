@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { idr } from '../../lib/utils';
+import { getActiveUserId } from '../../lib/pocketbase';
+import { writeScopedJson } from '../../lib/storage-scope';
 
 export interface OnboardingWizardModalProps {
   isOpen: boolean;
@@ -62,12 +64,9 @@ export function OnboardingWizardModal({
       telegramBriefing,
       gmailAutoSync,
     };
-    try {
-      localStorage.setItem('junction_onboarding_completed', 'true');
-      localStorage.setItem('junction_onboarding_data', JSON.stringify(data));
-    } catch {
-      // ignore storage errors
-    }
+    const activeUid = getActiveUserId();
+    writeScopedJson('junction_onboarding_completed', true, undefined, activeUid);
+    writeScopedJson('junction_onboarding_data', data, undefined, activeUid);
     onComplete(data);
     onClose();
   };

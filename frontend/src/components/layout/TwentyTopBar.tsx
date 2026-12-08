@@ -28,7 +28,7 @@ import {
 import type { Module } from '../../App';
 import { useI18n } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
-import { isOfflineMode } from '../../lib/pocketbase';
+import { isOfflineMode, exitLocalMode } from '../../lib/pocketbase';
 
 export interface TwentyTopBarProps {
   currentModule: Module;
@@ -152,25 +152,39 @@ export const TwentyTopBar: React.FC<TwentyTopBarProps> = ({
 
       {/* Right side: Sync state, Theme switch, Notifications, Shortcuts, Language, and + New button */}
       <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-        {/* Bencho live status ping indicator */}
-        <div
-          className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100/70 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/50 whitespace-nowrap"
-          title={loading ? t('nav.syncing') : t('nav.syncReady')}
-        >
-          <span className="bencho-live-dot">
-            {loading ? (
-              <span className="core bg-amber-500 animate-pulse" />
-            ) : (
-              <>
-                <span className="ping bg-emerald-400" />
-                <span className="core bg-emerald-500" />
-              </>
-            )}
-          </span>
-          <span className="tracking-tight">
-            {loading ? 'Syncing...' : isOfflineMode() ? 'Mode Lokal' : 'Live PB'}
-          </span>
-        </div>
+        {/* Bencho live status ping indicator (interactive Cloud login shortcut in Local Mode) */}
+        {isOfflineMode() && !loading ? (
+          <button
+            type="button"
+            onClick={exitLocalMode}
+            className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 whitespace-nowrap transition-colors cursor-pointer"
+            title={locale === 'id' ? 'Keluar Mode Lokal untuk masuk akun Cloud' : 'Exit Local Mode to sign in to Cloud'}
+          >
+            <span className="bencho-live-dot">
+              <span className="core bg-amber-500" />
+            </span>
+            <span className="tracking-tight">
+              {locale === 'id' ? 'Mode Lokal · Masuk Cloud' : 'Local Mode · Sign In'}
+            </span>
+          </button>
+        ) : (
+          <div
+            className="hidden lg:flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-100/70 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/50 whitespace-nowrap"
+            title={loading ? t('nav.syncing') : t('nav.syncReady')}
+          >
+            <span className="bencho-live-dot">
+              {loading ? (
+                <span className="core bg-amber-500 animate-pulse" />
+              ) : (
+                <>
+                  <span className="ping bg-emerald-400" />
+                  <span className="core bg-emerald-500" />
+                </>
+              )}
+            </span>
+            <span className="tracking-tight">{loading ? 'Syncing...' : 'Live PB'}</span>
+          </div>
+        )}
 
         {/* Arc UI Bilingual Switcher (ID / EN) */}
         <div className="hidden sm:inline-flex arc-pill-group text-[10px] font-semibold">

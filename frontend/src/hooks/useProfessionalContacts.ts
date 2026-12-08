@@ -1,33 +1,36 @@
 import { useState, useEffect, useCallback } from 'react';
-import { pb, isOfflineMode } from '../lib/pocketbase';
+import { pb, isOfflineMode, getActiveUserId } from '../lib/pocketbase';
+import { readScopedJson, writeScopedJson } from '../lib/storage-scope';
 import type { ProfessionalContact } from '../lib/pb-types';
 
 const STORAGE_KEY = 'career_crm_professional_contacts';
 
 export function useProfessionalContacts() {
-  const [contacts, setContacts] = useState<ProfessionalContact[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const userId = getActiveUserId();
+  const [contacts, setContacts] = useState<ProfessionalContact[]>(() =>
+    readScopedJson<ProfessionalContact[]>(STORAGE_KEY, [], undefined, userId)
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchContacts = useCallback(async () => {
-    if (isOfflineMode() || !pb.authStore.isValid) return;
+    const activeUid = getActiveUserId();
+    if (isOfflineMode() || !activeUid) {
+      setContacts(readScopedJson<ProfessionalContact[]>(STORAGE_KEY, [], undefined, null));
+      return;
+    }
     setLoading(true);
     try {
       const records = await pb.collection('professional_contacts').getFullList<ProfessionalContact>({
         sort: '-lastContactDate',
+        requestKey: null,
       });
       setContacts(records);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      writeScopedJson(STORAGE_KEY, records, undefined, activeUid);
       setError(null);
     } catch (err: unknown) {
       console.warn('Could not load professional contacts from PocketBase:', err);
+      setContacts(readScopedJson<ProfessionalContact[]>(STORAGE_KEY, [], undefined, activeUid));
       setError('Showing locally cached contacts.');
     } finally {
       setLoading(false);
@@ -35,10 +38,12 @@ export function useProfessionalContacts() {
   }, []);
 
   useEffect(() => {
-    fetchContacts();
-  }, [fetchContacts]);
+    setContacts(readScopedJson<ProfessionalContact[]>(STORAGE_KEY, [], undefined, userId));
+    void fetchContacts();
+  }, [userId, fetchContacts]);
 
   const addContact = async (data: Omit<ProfessionalContact, 'id' | 'created'>) => {
+    const activeUid = getActiveUserId();
     const tempId = `con-${Date.now()}`;
     const newContact: ProfessionalContact = {
       ...data,
@@ -48,17 +53,17 @@ export function useProfessionalContacts() {
     };
     const updated = [newContact, ...contacts];
     setContacts(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         const record = await pb.collection('professional_contacts').create<ProfessionalContact>({
           ...data,
-          owner: pb.authStore.model?.id,
+          owner: activeUid,
         });
         const synced = updated.map((c) => (c.id === tempId ? record : c));
         setContacts(synced);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+        writeScopedJson(STORAGE_KEY, synced, undefined, activeUid);
         return record;
       } catch (err) {
         console.error('Failed to create professional contact in PocketBase:', err);
@@ -68,13 +73,14 @@ export function useProfessionalContacts() {
   };
 
   const updateContact = async (id: string, patch: Partial<ProfessionalContact>) => {
+    const activeUid = getActiveUserId();
     const updated = contacts.map((c) =>
       c.id === id ? { ...c, ...patch, updated: new Date().toISOString() } : c
     );
     setContacts(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         await pb.collection('professional_contacts').update(id, patch);
       } catch (err) {
@@ -84,11 +90,12 @@ export function useProfessionalContacts() {
   };
 
   const deleteContact = async (id: string) => {
+    const activeUid = getActiveUserId();
     const updated = contacts.filter((c) => c.id !== id);
     setContacts(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         await pb.collection('professional_contacts').delete(id);
       } catch (err) {

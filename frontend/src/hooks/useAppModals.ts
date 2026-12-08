@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Application } from '../lib/pb-types';
 import type { Module } from '../lib/navigation';
+import { getActiveUserId } from '../lib/pocketbase';
+import { readScopedJson } from '../lib/storage-scope';
 
 const VALID_MODULES: Module[] = [
   'cockpit',
@@ -21,16 +23,14 @@ const VALID_MODULES: Module[] = [
 ];
 
 function getInitialModule(): Module {
-  try {
-    const saved = localStorage.getItem('junction_crm_preferences');
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (VALID_MODULES.includes(parsed.defaultLandingModule)) {
-        return parsed.defaultLandingModule;
-      }
-    }
-  } catch {
-    // fallback to cockpit
+  const parsed = readScopedJson<{ defaultLandingModule?: string }>(
+    'junction_crm_preferences',
+    {},
+    undefined,
+    getActiveUserId()
+  );
+  if (parsed.defaultLandingModule && VALID_MODULES.includes(parsed.defaultLandingModule as Module)) {
+    return parsed.defaultLandingModule as Module;
   }
   return 'cockpit';
 }
@@ -70,11 +70,7 @@ export function useAppModals() {
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => {
-    try {
-      return !localStorage.getItem('junction_onboarding_completed');
-    } catch {
-      return false;
-    }
+    return !readScopedJson<boolean>('junction_onboarding_completed', false, undefined, getActiveUserId());
   });
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {

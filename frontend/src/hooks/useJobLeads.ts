@@ -1,33 +1,36 @@
 import { useState, useEffect, useCallback } from 'react';
-import { pb, isOfflineMode } from '../lib/pocketbase';
+import { pb, isOfflineMode, getActiveUserId } from '../lib/pocketbase';
+import { readScopedJson, writeScopedJson } from '../lib/storage-scope';
 import type { JobLead } from '../lib/pb-types';
 
 const STORAGE_KEY = 'career_crm_job_leads';
 
 export function useJobLeads() {
-  const [leads, setLeads] = useState<JobLead[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const userId = getActiveUserId();
+  const [leads, setLeads] = useState<JobLead[]>(() =>
+    readScopedJson<JobLead[]>(STORAGE_KEY, [], undefined, userId)
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchLeads = useCallback(async () => {
-    if (isOfflineMode() || !pb.authStore.isValid) return;
+    const activeUid = getActiveUserId();
+    if (isOfflineMode() || !activeUid) {
+      setLeads(readScopedJson<JobLead[]>(STORAGE_KEY, [], undefined, null));
+      return;
+    }
     setLoading(true);
     try {
       const records = await pb.collection('job_leads').getFullList<JobLead>({
         sort: '-created',
+        requestKey: null,
       });
       setLeads(records);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      writeScopedJson(STORAGE_KEY, records, undefined, activeUid);
       setError(null);
     } catch (err: unknown) {
       console.warn('Could not load job leads from PocketBase:', err);
+      setLeads(readScopedJson<JobLead[]>(STORAGE_KEY, [], undefined, activeUid));
       setError('Showing locally cached job leads.');
     } finally {
       setLoading(false);
@@ -35,25 +38,27 @@ export function useJobLeads() {
   }, []);
 
   useEffect(() => {
-    fetchLeads();
-  }, [fetchLeads]);
+    setLeads(readScopedJson<JobLead[]>(STORAGE_KEY, [], undefined, userId));
+    void fetchLeads();
+  }, [userId, fetchLeads]);
 
   const addLead = async (leadData: Omit<JobLead, 'id'>) => {
+    const activeUid = getActiveUserId();
     const tempId = `lead-${Date.now()}`;
     const newLead: JobLead = { ...leadData, id: tempId, created: new Date().toISOString() };
     const updated = [newLead, ...leads];
     setLeads(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         const record = await pb.collection('job_leads').create<JobLead>({
           ...leadData,
-          owner: pb.authStore.model?.id,
+          owner: activeUid,
         });
-        const synced = updated.map(l => (l.id === tempId ? record : l));
+        const synced = updated.map((l) => (l.id === tempId ? record : l));
         setLeads(synced);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+        writeScopedJson(STORAGE_KEY, synced, undefined, activeUid);
         return record;
       } catch (err: unknown) {
         console.error('Failed to save job lead to PocketBase:', err);
@@ -63,11 +68,12 @@ export function useJobLeads() {
   };
 
   const updateLeadStatus = async (id: string, status: JobLead['status']) => {
-    const updated = leads.map(l => (l.id === id ? { ...l, status, updated: new Date().toISOString() } : l));
+    const activeUid = getActiveUserId();
+    const updated = leads.map((l) => (l.id === id ? { ...l, status, updated: new Date().toISOString() } : l));
     setLeads(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid && !id.startsWith('seed-') && !id.startsWith('lead-')) {
+    if (!isOfflineMode() && activeUid && !id.startsWith('seed-') && !id.startsWith('lead-')) {
       try {
         await pb.collection('job_leads').update(id, { status });
       } catch (err: unknown) {
@@ -77,11 +83,12 @@ export function useJobLeads() {
   };
 
   const deleteLead = async (id: string) => {
-    const updated = leads.filter(l => l.id !== id);
+    const activeUid = getActiveUserId();
+    const updated = leads.filter((l) => l.id !== id);
     setLeads(updated);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    writeScopedJson(STORAGE_KEY, updated, undefined, activeUid);
 
-    if (!isOfflineMode() && pb.authStore.isValid && !id.startsWith('seed-') && !id.startsWith('lead-')) {
+    if (!isOfflineMode() && activeUid && !id.startsWith('seed-') && !id.startsWith('lead-')) {
       try {
         await pb.collection('job_leads').delete(id);
       } catch (err: unknown) {

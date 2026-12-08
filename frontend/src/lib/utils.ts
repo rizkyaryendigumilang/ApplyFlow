@@ -27,6 +27,20 @@ export const salary = (a: Application): string => {
   return 'Dirahasiakan';
 };
 
+export function getEffectiveMaxSalary(app: Pick<Application, 'salaryMin' | 'salaryMax'>): number {
+  if (app.salaryMax > 0) return app.salaryMax;
+  if (app.salaryMin > 0) return app.salaryMin;
+  return 0;
+}
+
+export function getEffectiveMonthlySalary(
+  app: Pick<Application, 'salaryMin' | 'salaryMax' | 'salaryPeriod'>
+): number {
+  const maxVal = getEffectiveMaxSalary(app);
+  if (maxVal <= 0) return 0;
+  return app.salaryPeriod === 'annual' ? maxVal / 12 : maxVal;
+}
+
 export const daysSince = (date: string): number => {
   if (!date) return 0;
   const time = new Date(date).getTime();

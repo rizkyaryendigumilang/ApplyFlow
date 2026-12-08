@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getCurrentBrowserUserId, scopedStorageKey } from '../../lib/storage-scope.ts';
 
 export const STORAGE_KEY = 'career_crm_linkedin_quota_v1';
 export const DEFAULT_SAFE_LIMIT = 25;
@@ -79,12 +80,21 @@ export function useLinkedInQuota() {
     if (typeof window === 'undefined') {
       return { count: 0, safeLimit: DEFAULT_SAFE_LIMIT, weekOf: getMondayOfWeek(new Date()) };
     }
-    return parseOrInitializeQuota(localStorage.getItem(STORAGE_KEY));
+    return parseOrInitializeQuota(
+      localStorage.getItem(scopedStorageKey(STORAGE_KEY, getCurrentBrowserUserId()))
+    );
   });
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(
+          scopedStorageKey(STORAGE_KEY, getCurrentBrowserUserId()),
+          JSON.stringify(state)
+        );
+      } catch {
+        // ignore storage errors
+      }
     }
   }, [state]);
 

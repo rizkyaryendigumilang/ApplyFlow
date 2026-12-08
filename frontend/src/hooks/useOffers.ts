@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { pb, isOfflineMode } from '../lib/pocketbase';
+import { pb, isOfflineMode, getActiveUserId } from '../lib/pocketbase';
+import { readScopedJson, writeScopedJson } from '../lib/storage-scope';
 import type { OfferRecord } from '../lib/pb-types';
 import type { OfferPackage } from '../lib/thp-calculator';
 
@@ -56,18 +57,14 @@ function toOfferPayload(pkg: StoredOfferPackage) {
   };
 }
 
-function loadLocalOffers(): StoredOfferPackage[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+function loadLocalOffers(userId?: string | null): StoredOfferPackage[] {
+  const parsed = readScopedJson<StoredOfferPackage[]>(STORAGE_KEY, [], undefined, userId);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 export function useOffers() {
-  const [offers, setOffers] = useState<StoredOfferPackage[]>(loadLocalOffers);
+  const userId = getActiveUserId();
+  const [offers, setOffers] = useState<StoredOfferPackage[]>(() => loadLocalOffers(userId));
   const [loading, setLoading] = useState(false);
   const offersRef = useRef<StoredOfferPackage[]>(offers);
   const saveTimersRef = useRef<Record<string, number>>({});
@@ -75,53 +72,58 @@ export function useOffers() {
   offersRef.current = offers;
 
   const fetchOffers = useCallback(async () => {
-    if (isOfflineMode() || !pb.authStore.isValid) {
-      setOffers(loadLocalOffers());
+    const activeUid = getActiveUserId();
+    if (isOfflineMode() || !activeUid) {
+      setOffers(loadLocalOffers(null));
       return;
     }
     setLoading(true);
     try {
       const records = await pb.collection<OfferRecord>('offers').getFullList({
         sort: 'created',
+        requestKey: null,
       });
       const mapped = records.map(toOfferPackage);
       offersRef.current = mapped;
       setOffers(mapped);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(mapped));
+      writeScopedJson(STORAGE_KEY, mapped, undefined, activeUid);
     } catch (err) {
       console.warn('Could not load offers from PocketBase:', err);
+      setOffers(loadLocalOffers(activeUid));
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchOffers();
+    setOffers(loadLocalOffers(userId));
+    void fetchOffers();
     return () => {
       Object.values(saveTimersRef.current).forEach((t) => window.clearTimeout(t));
     };
-  }, [fetchOffers]);
+  }, [userId, fetchOffers]);
 
   const addOffer = useCallback(async (pkg: Omit<StoredOfferPackage, 'id'>) => {
+    const activeUid = getActiveUserId();
     const tempId = `offer-${Date.now()}`;
     const localPkg: StoredOfferPackage = { ...pkg, id: tempId };
     setOffers((prev) => {
       const next = [...prev, localPkg];
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
       return next;
     });
 
-    if (!isOfflineMode() && pb.authStore.isValid) {
+    if (!isOfflineMode() && activeUid) {
       try {
         const created = await pb.collection<OfferRecord>('offers').create({
           ...toOfferPayload(localPkg),
-          owner: pb.authStore.model?.id,
+          owner: activeUid,
         });
         const syncedPkg = toOfferPackage(created);
         setOffers((prev) => {
           const next = prev.map((o) => (o.id === tempId ? syncedPkg : o));
           offersRef.current = next;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
           return next;
         });
         return syncedPkg;
@@ -133,14 +135,15 @@ export function useOffers() {
   }, []);
 
   const updateOffer = useCallback((id: string, updates: Partial<StoredOfferPackage>) => {
+    const activeUid = getActiveUserId();
     setOffers((prev) => {
       const next = prev.map((o) => (o.id === id ? { ...o, ...updates } : o));
       offersRef.current = next;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
       return next;
     });
 
-    if (!isOfflineMode() && pb.authStore.isValid && !id.startsWith('offer-')) {
+    if (!isOfflineMode() && activeUid && !id.startsWith('offer-')) {
       if (saveTimersRef.current[id]) {
         window.clearTimeout(saveTimersRef.current[id]);
       }
@@ -157,17 +160,18 @@ export function useOffers() {
   }, []);
 
   const removeOffer = useCallback(async (id: string) => {
+    const activeUid = getActiveUserId();
     if (saveTimersRef.current[id]) {
       window.clearTimeout(saveTimersRef.current[id]);
       delete saveTimersRef.current[id];
     }
     setOffers((prev) => {
       const next = prev.filter((o) => o.id !== id);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
       return next;
     });
 
-    if (!isOfflineMode() && pb.authStore.isValid && !id.startsWith('offer-')) {
+    if (!isOfflineMode() && activeUid && !id.startsWith('offer-')) {
       try {
         await pb.collection('offers').delete(id);
       } catch (err) {

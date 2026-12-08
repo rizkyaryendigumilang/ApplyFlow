@@ -4,7 +4,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../..
 import { Badge } from '../../components/ui/badge';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/table';
 import type { Application } from '../../lib/pb-types';
-import { idr, daysSince } from '../../lib/utils';
+import { salary, daysSince } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
 
 interface PriorityActionListProps {
@@ -123,7 +123,7 @@ export const PriorityActionList: React.FC<PriorityActionListProps> = ({
                     </Badge>
                   </TableCell>
                   <TableCell className="hidden sm:table-cell text-zinc-700 dark:text-zinc-300 font-mono text-[11px] tabular-nums">
-                    {app.salaryMin > 0 ? `${idr(app.salaryMin)} - ${idr(app.salaryMax)}` : 'Dirahasiakan'}
+                    {salary(app)}
                   </TableCell>
                   <TableCell className="hidden md:table-cell text-zinc-500 text-xs font-mono">
                     {daysSince(app.sentAt || app.created || new Date().toISOString())} hari lalu
