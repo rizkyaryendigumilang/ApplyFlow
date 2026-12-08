@@ -24,15 +24,16 @@ function junctionRefreshCvMetrics(dao, cvId, overrides) {
     let responseCount = overrides && overrides.addStatus && ["Screening", "Interview", "Offer"].indexOf(overrides.addStatus) >= 0 ? 1 : 0;
     let offerCount = overrides && overrides.addStatus === "Offer" ? 1 : 0;
 
-    apps.forEach((record) => {
-      if (overrides && overrides.skipAppId && record.id === overrides.skipAppId) return;
+    for (let i = 0; apps && i < apps.length; i++) {
+      const record = apps[i];
+      if (overrides && overrides.skipAppId && record.id === overrides.skipAppId) continue;
       const status = (overrides && overrides.replaceAppId === record.id && overrides.replaceStatus)
         ? overrides.replaceStatus
         : record.getString("status");
       applicationCount += 1;
       if (["Screening", "Interview", "Offer"].indexOf(status) >= 0) responseCount += 1;
       if (status === "Offer") offerCount += 1;
-    });
+    }
 
     artifact.set("applications", applicationCount);
     artifact.set("responses", responseCount);
@@ -190,7 +191,7 @@ function junctionEscapeHtml(str) {
 
 function junctionGetActor(e) {
   const ctx = e && e.httpContext ? e.httpContext : e;
-  if (!ctx || typeof ctx.get !== "function") {
+  if (!ctx) {
     return { isAdmin: false, authRecord: null };
   }
   try {
@@ -260,10 +261,11 @@ onRecordBeforeCreateRequest((e) => {
         try {
           const dao = $app.dao();
           const otherMasters = dao.findRecordsByFilter("cv_artifacts", "owner = {:owner} && isMaster = true", "", 0, 0, { owner: ownerId });
-          otherMasters.forEach((rec) => {
+          for (let i = 0; otherMasters && i < otherMasters.length; i++) {
+            const rec = otherMasters[i];
             rec.set("isMaster", false);
             dao.saveRecord(rec);
-          });
+          }
         } catch (_) {}
       }
     }
@@ -475,10 +477,11 @@ onRecordBeforeUpdateRequest((e) => {
         try {
           const dao = $app.dao();
           const otherMasters = dao.findRecordsByFilter("cv_artifacts", "owner = {:owner} && isMaster = true && id != {:id}", "", 0, 0, { owner: ownerId, id: e.record.id });
-          otherMasters.forEach((rec) => {
+          for (let i = 0; otherMasters && i < otherMasters.length; i++) {
+            const rec = otherMasters[i];
             rec.set("isMaster", false);
             dao.saveRecord(rec);
-          });
+          }
         } catch (_) {}
       }
     }
@@ -717,11 +720,13 @@ onRecordViewRequest((e) => {
 
 onRecordsListRequest((e) => {
   const actor = junctionGetActor(e);
-  if (e.records && !actor.isAdmin) {
-    e.records.forEach((record) => {
+  if (e && e.records && e.records.length && !actor.isAdmin) {
+    for (let i = 0; i < e.records.length; i++) {
+      const record = e.records[i];
+      if (!record) continue;
       record.set("accessToken", "");
       record.set("refreshToken", "");
-    });
+    }
   }
 }, "gmail_connections");
 
@@ -735,11 +740,13 @@ onRecordViewRequest((e) => {
 
 onRecordsListRequest((e) => {
   const actor = junctionGetActor(e);
-  if (e.records && !actor.isAdmin) {
-    e.records.forEach((record) => {
+  if (e && e.records && e.records.length && !actor.isAdmin) {
+    for (let i = 0; i < e.records.length; i++) {
+      const record = e.records[i];
+      if (!record) continue;
       const tg = record.getString("telegramBotToken");
       record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
-    });
+    }
   }
 }, "users");
 
@@ -1054,13 +1061,14 @@ cronAdd("recruitment_sync_sweep", "*/15 * * * *", () => {
   try {
     const dao = $app.dao();
     const conns = dao.findRecordsByFilter("gmail_connections", "syncStatus = 'idle'", "-updated", 20, 0);
-    conns.forEach((conn) => {
+    for (let i = 0; conns && i < conns.length; i++) {
+      const conn = conns[i];
       try {
         junctionSyncGmailConnection(dao, conn);
       } catch (syncErr) {
         console.log("cron-gmail-sync-conn-error", String(syncErr));
       }
-    });
+    }
   } catch (err) {
     console.log("cron-recruitment-sync-error", String(err));
   }
@@ -1356,7 +1364,9 @@ routerAdd("POST", "/api/junction/gmail/disconnect", (e) => {
 
   const dao = $app.dao();
   const existing = dao.findRecordsByFilter("gmail_connections", "owner = {:owner}", "", 5, 0, { owner: user.id });
-  existing.forEach((conn) => dao.deleteRecord(conn));
+  for (let i = 0; existing && i < existing.length; i++) {
+    dao.deleteRecord(existing[i]);
+  }
 
   return e.json(200, { success: true });
 }, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
@@ -1457,14 +1467,15 @@ cronAdd("detect_stale_ghosted_applications", "0 2 * * *", () => {
       "-sentAt", 50, 0,
       { cutoff: fourteenDaysAgo }
     );
-    staleApps.forEach((app) => {
+    for (let i = 0; staleApps && i < staleApps.length; i++) {
+      const app = staleApps[i];
       const existing = dao.findRecordsByFilter(
         "application_events",
         "application = {:appId} && eventType = 'note_added' && rawSubject = 'Inactivity Alert: 14+ hari tanpa respon'",
         "", 1, 0,
         { appId: app.id }
       );
-      if (existing.length === 0) {
+      if (!existing || existing.length === 0) {
         const event = new Record(dao.findCollectionByNameOrId("application_events"));
         event.set("owner", app.getString("owner"));
         event.set("application", app.id);
@@ -1474,7 +1485,7 @@ cronAdd("detect_stale_ghosted_applications", "0 2 * * *", () => {
         event.set("evidenceSnippet", "Sistem mendeteksi 14 hari tanpa respon sejak lamaran dikirim.");
         dao.saveRecord(event);
       }
-    });
+    }
   } catch (err) {
     console.log("cron-ghosting-sweep-error", String(err));
   }
@@ -1691,28 +1702,38 @@ cronAdd("daily_telegram_briefing", "30 1 * * *", () => {
       "", 50, 0
     );
 
-    users.forEach((user) => {
+    for (let uIdx = 0; users && uIdx < users.length; uIdx++) {
+      const user = users[uIdx];
       const chatId = user.getString("telegramChatId");
-      if (!chatId) return;
+      if (!chatId) continue;
 
       const customTokenEnc = user.getString("telegramBotToken");
       const botToken = junctionDecryptToken(customTokenEnc) || serverDefaultToken;
 
-      if (!botToken) return;
+      if (!botToken) continue;
 
       const userId = user.id;
       const apps = dao.findRecordsByFilter("applications", "owner = {:owner}", "", 200, 0, { owner: userId });
-      const activeApps = apps.filter((a) => ["Wishlist", "Applied", "Viewed", "Screening", "Interview", "Offer"].indexOf(a.getString("status")) >= 0);
-      const viewedApps = apps.filter((a) => a.getString("status") === "Viewed");
-      const interviewApps = apps.filter((a) => a.getString("status") === "Interview");
-      const offerApps = apps.filter((a) => a.getString("status") === "Offer");
-
-      // Follow-up warnings (14+ days)
+      const activeApps = [];
+      const viewedApps = [];
+      const interviewApps = [];
+      const offerApps = [];
+      const staleApps = [];
       const fourteenDaysAgo = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
-      const staleApps = apps.filter((a) => {
+
+      for (let aIdx = 0; apps && aIdx < apps.length; aIdx++) {
+        const a = apps[aIdx];
         const s = a.getString("status");
-        return (s === "Applied" || s === "Viewed") && a.getString("sentAt") <= fourteenDaysAgo;
-      });
+        if (["Wishlist", "Applied", "Viewed", "Screening", "Interview", "Offer"].indexOf(s) >= 0) {
+          activeApps.push(a);
+        }
+        if (s === "Viewed") viewedApps.push(a);
+        if (s === "Interview") interviewApps.push(a);
+        if (s === "Offer") offerApps.push(a);
+        if ((s === "Applied" || s === "Viewed") && a.getString("sentAt") <= fourteenDaysAgo) {
+          staleApps.push(a);
+        }
+      }
 
       // Upcoming interviews (48h)
       const nowStr = new Date().toISOString();
@@ -1725,7 +1746,7 @@ cronAdd("daily_telegram_briefing", "30 1 * * *", () => {
       );
 
       const candidateName = user.getString("displayName") || "Kandidat";
-      let msg = "🌅 <b>JUNCTION MORNING CAREER BRIEFING</b>\n";
+      let msg = "🌅 <b>APPLYFLOW MORNING CAREER BRIEFING</b>\n";
       msg += "Halo <b>" + candidateName + "</b>, berikut status pencarian kerja Anda pagi ini:\n\n";
       msg += "📊 <b>Status Pipeline:</b>\n";
       msg += "• Aktif: <b>" + activeApps.length + "</b> lamaran\n";
@@ -1733,24 +1754,26 @@ cronAdd("daily_telegram_briefing", "30 1 * * *", () => {
       msg += "• Tahap Interview: <b>" + interviewApps.length + "</b>\n";
       msg += "• Penawaran (Offer): <b>" + offerApps.length + "</b>\n\n";
 
-      if (interviews.length > 0) {
+      if (interviews && interviews.length > 0) {
         msg += "🎯 <b>Jadwal Interview (48 Jam ke Depan):</b>\n";
-        interviews.forEach((i) => {
+        for (let iIdx = 0; iIdx < interviews.length; iIdx++) {
+          const i = interviews[iIdx];
           let companyName = "Perusahaan";
           try {
             const app = dao.findRecordById("applications", i.getString("application"));
             if (app) companyName = app.getString("company");
           } catch (_) {}
           msg += "• <b>" + companyName + "</b> (" + i.getString("round") + ")\n  ⏰ <i>" + i.getString("scheduledAt").slice(0, 16).replace("T", " ") + " WIB</i>\n";
-        });
+        }
         msg += "\n";
       }
 
       if (staleApps.length > 0) {
         msg += "⏳ <b>Anti-Ghosting Alert (14+ Hari Tanpa Kabar):</b>\n";
-        staleApps.slice(0, 3).forEach((a) => {
+        for (let sIdx = 0; sIdx < Math.min(3, staleApps.length); sIdx++) {
+          const a = staleApps[sIdx];
           msg += "• <b>" + a.getString("company") + "</b> - " + a.getString("position") + "\n";
-        });
+        }
         msg += "\n";
       }
 
@@ -1777,7 +1800,7 @@ cronAdd("daily_telegram_briefing", "30 1 * * *", () => {
         dao.saveRecord(user);
         console.log("cron-briefing-dispatch-err", String(sendErr));
       }
-    });
+    }
   } catch (err) {
     console.log("cron-telegram-briefing-error", String(err));
   }
@@ -1799,21 +1822,22 @@ cronAdd("interview_urgent_reminders", "*/15 * * * *", () => {
       { now: nowStr, future: in2hStr }
     );
 
-    upcoming.forEach((interview) => {
+    for (let uIdx = 0; upcoming && uIdx < upcoming.length; uIdx++) {
+      const interview = upcoming[uIdx];
       const ownerId = interview.getString("owner");
-      if (!ownerId) return;
+      if (!ownerId) continue;
 
       let user;
       try { user = dao.findRecordById("users", ownerId); } catch (_) {}
-      if (!user) return;
+      if (!user) continue;
 
       const chatId = user.getString("telegramChatId");
-      if (!chatId) return;
-      if (user.getBool("notifyOnInterview") === false) return;
+      if (!chatId) continue;
+      if (user.getBool("notifyOnInterview") === false) continue;
 
       const customTokenEnc = user.getString("telegramBotToken");
       const botToken = junctionDecryptToken(customTokenEnc) || serverDefaultToken;
-      if (!botToken) return;
+      if (!botToken) continue;
 
       let companyName = "Perusahaan";
       try {
@@ -1856,7 +1880,7 @@ cronAdd("interview_urgent_reminders", "*/15 * * * *", () => {
       } catch (tgErr) {
         console.log("interview-reminder-send-error", String(tgErr));
       }
-    });
+    }
   } catch (err) {
     console.log("cron-interview-reminders-error", String(err));
   }

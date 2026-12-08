@@ -82,7 +82,7 @@ export function SettingsAboutTab() {
           </div>
           <div className="spec-item">
             <span>Offline Engine</span>
-            <strong>Service Worker v5 (Network-First Navigation)</strong>
+            <strong>Service Worker v6 (Network-First Navigation)</strong>
           </div>
           <div className="spec-item">
             <span>Touch Physics</span>

@@ -11,9 +11,10 @@ const usersCol = byName.get('users');
 assert.equal(Object.hasOwn(usersCol, 'manageRule'), false, 'users must not keep conflicting top-level manageRule');
 assert.equal(usersCol.options?.manageRule, null, 'users.options.manageRule must stay null (admin-only)');
 assert.match(String(usersCol.createRule), /@request\.data\.role:isset\s*=\s*false/);
-assert.match(String(usersCol.updateRule), /@request\.data\.role:changed\s*=\s*false/);
-assert.match(String(usersCol.updateRule), /@request\.data\.lastBriefingAt:changed\s*=\s*false/);
-assert.match(String(usersCol.updateRule), /@request\.data\.telegramDeliveryStatus:changed\s*=\s*false/);
+assert.match(String(usersCol.updateRule), /@request\.data\.role:isset\s*=\s*false\s*\|\|\s*@request\.data\.role\s*=\s*role/);
+assert.match(String(usersCol.updateRule), /@request\.data\.lastBriefingAt:isset\s*=\s*false\s*\|\|\s*@request\.data\.lastBriefingAt\s*=\s*lastBriefingAt/);
+assert.match(String(usersCol.updateRule), /@request\.data\.telegramDeliveryStatus:isset\s*=\s*false\s*\|\|\s*@request\.data\.telegramDeliveryStatus\s*=\s*telegramDeliveryStatus/);
+assert.doesNotMatch(String(usersCol.updateRule), /:changed\b/, 'PocketBase v0.22 does not support :changed rule modifier');
 const avatarField = usersCol.schema.find((field) => field.name === 'avatar');
 assert.equal(avatarField?.options?.mimeTypes?.includes('image/svg+xml'), false, 'users.avatar must exclude SVG upload');
 
@@ -24,7 +25,8 @@ for (const name of ['applications', 'interviews', 'cv_artifacts', 'applyflow_dra
     assert.match(String(collection[ruleName]), /@request\.auth\.id\s*!=\s*""/, `${name}.${ruleName} must require authenticated user`);
     assert.match(String(collection[ruleName]), /owner\s*=\s*@request\.auth\.id/, `${name}.${ruleName} must restrict owner`);
   }
-  assert.match(String(collection.updateRule), /@request\.data\.owner:changed\s*=\s*false/, `${name}.updateRule must forbid owner reassignment`);
+  assert.match(String(collection.updateRule), /@request\.data\.owner:isset\s*=\s*false\s*\|\|\s*@request\.data\.owner\s*=\s*owner/, `${name}.updateRule must forbid owner reassignment`);
+  assert.doesNotMatch(String(collection.updateRule), /:changed\b/, `${name}.updateRule must use v0.22-compatible :isset guards instead of :changed`);
   assert.ok(collection.schema.some((field) => field.name === 'owner'), `${name}.owner is missing`);
 }
 assert.equal(byName.get('applications').schema.find((field) => field.name === 'cvArtifact').options.collectionId, 'cv_artifacts');

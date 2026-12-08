@@ -26,6 +26,7 @@ import {
   getEffectiveMonthlySalary,
   salary,
 } from '../utils.ts';
+import { parseBulkJobSections } from '../ai-agent-studio.ts';
 import type { Application, CandidateProfile } from '../pb-types.ts';
 
 function createMemoryStorage(): Storage {
@@ -211,5 +212,23 @@ describe('Auth, Session, Storage Scope, URL & Telegram Crypto Hardening', () => 
       getEffectiveMonthlySalary({ salaryMin: 120000000, salaryMax: 0, salaryPeriod: 'annual' }),
       10000000
     );
+  });
+
+  it('parses bulk job sections cleanly after --- delimiters without losing section headers', () => {
+    const bulk = [
+      '# Senior Backend Engineer (Go & PostgreSQL) @ FinTech Nusantara\nMembangun layanan Go dan PostgreSQL.',
+      '# Full-Stack TypeScript Engineer @ SaaS Produktivitas\nMengembangkan web app dengan React Remote.',
+      '# Site Reliability Engineer @ Cloud Platform ID\nMengelola cluster Kubernetes dan CI/CD.',
+    ].join('\n\n---\n\n');
+
+    const parsed = parseBulkJobSections(bulk);
+    assert.equal(parsed.length, 3);
+    assert.equal(parsed[0].title, 'Senior Backend Engineer (Go & PostgreSQL)');
+    assert.equal(parsed[0].company, 'FinTech Nusantara');
+    assert.equal(parsed[1].title, 'Full-Stack TypeScript Engineer');
+    assert.equal(parsed[1].company, 'SaaS Produktivitas');
+    assert.equal(parsed[1].workMode, 'Remote');
+    assert.equal(parsed[2].title, 'Site Reliability Engineer');
+    assert.equal(parsed[2].company, 'Cloud Platform ID');
   });
 });

@@ -470,3 +470,27 @@ export async function generateStarInterviewPrepAsync(
   };
   return generateStarInterviewPrep(safeJob, ranked, profile);
 }
+
+/**
+ * Parses bulk job description text separated by `---` or 3+ blank lines cleanly.
+ */
+export function parseBulkJobSections(cleanText: string): RawJobInput[] {
+  const sections = String(cleanText || '')
+    .split(/---|\n{3,}/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 20);
+
+  return sections.map((cleanSec, i) => {
+    const firstLine = (cleanSec.split('\n')[0] || '').replace(/^#+|\*+/g, '').trim();
+    const atIdx = firstLine.lastIndexOf(' @ ');
+    const parsedTitle = atIdx > 0 ? firstLine.slice(0, atIdx).trim() : firstLine;
+    const parsedCompany = atIdx > 0 ? firstLine.slice(atIdx + 3).trim() : 'Perusahaan Terverifikasi';
+    return {
+      id: `custom-${i}`,
+      title: parsedTitle || `Lowongan ${i + 1}`,
+      company: parsedCompany || 'Perusahaan Terverifikasi',
+      workMode: /remote/i.test(cleanSec) ? 'Remote' : /hybrid/i.test(cleanSec) ? 'Hybrid' : 'On-site',
+      rawJd: cleanSec,
+    };
+  });
+}

@@ -22,6 +22,7 @@ import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { useCVArtifacts } from '../../hooks/useCVArtifacts';
 import { inspectAndSanitizeAiInput } from '../../lib/sanitize-ai-input';
 import {
+  parseBulkJobSections,
   rankJobBatchAsync,
   runDrafterReviewerAsync,
   generateStarInterviewPrepAsync,
@@ -108,21 +109,13 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
           `Konten mencurigakan otomatis disaring sebelum diproses agen AI (${inspected.removedSignals.join(', ')}).`
         );
       }
-      const sections = inspected.clean.split(/---|\n{3,}/).filter((s) => s.trim().length > 20);
-      if (sections.length === 0) {
+      const jobsToRank = parseBulkJobSections(inspected.clean);
+      if (jobsToRank.length === 0) {
         setSanitizationNotice(
           'Deskripsi lowongan terlalu singkat. Masukkan minimal satu deskripsi pekerjaan yang lengkap (>20 karakter).'
         );
         return;
       }
-
-      const jobsToRank: RawJobInput[] = sections.map((sec, i) => ({
-        id: `custom-${i}`,
-        title: sec.split('\n')[0].replace(/^#+|\*+/g, '').trim() || `Lowongan ${i + 1}`,
-        company: 'Perusahaan Terverifikasi',
-        workMode: /remote/i.test(sec) ? 'Remote' : /hybrid/i.test(sec) ? 'Hybrid' : 'On-site',
-        rawJd: sec.trim(),
-      }));
 
       const results = await rankJobBatchAsync(jobsToRank, profile);
       setRankedResults(results);

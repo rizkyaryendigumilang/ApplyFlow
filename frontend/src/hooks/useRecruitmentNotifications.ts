@@ -37,16 +37,16 @@ export function useRecruitmentNotifications() {
     }
     setLoading(true);
     try {
-      const [notifs, conns] = await Promise.all([
+      const [notifs, connsRes] = await Promise.all([
         pb.collection('recruitment_notifications').getFullList<RecruitmentNotification>({
           sort: '-created',
           requestKey: null,
         }),
-        pb.collection('gmail_connections').getFullList<GmailConnection>({
-          limit: 1,
+        pb.collection('gmail_connections').getList<GmailConnection>(1, 1, {
           requestKey: null,
         }),
       ]);
+      const conns = connsRes.items || [];
       setNotifications(notifs);
       writeScopedJson(STORAGE_KEY_NOTIFS, notifs, undefined, activeUid);
       if (conns.length > 0) {

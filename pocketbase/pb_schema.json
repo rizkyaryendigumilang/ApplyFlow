@@ -205,7 +205,7 @@
     "listRule": "@request.auth.id != \"\" && id = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && id = @request.auth.id",
     "createRule": "@request.data.role:isset = false || @request.data.role = \"candidate\"",
-    "updateRule": "@request.auth.id != \"\" && id = @request.auth.id && @request.data.role:changed = false && @request.data.lastBriefingAt:changed = false && @request.data.telegramDeliveryStatus:changed = false",
+    "updateRule": "@request.auth.id != \"\" && id = @request.auth.id && (@request.data.role:isset = false || @request.data.role = role) && (@request.data.lastBriefingAt:isset = false || @request.data.lastBriefingAt = lastBriefingAt) && (@request.data.telegramDeliveryStatus:isset = false || @request.data.telegramDeliveryStatus = telegramDeliveryStatus)",
     "deleteRule": "@request.auth.id != \"\" && id = @request.auth.id",
     "options": {
       "allowEmailAuth": true,
@@ -549,7 +549,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id) && @request.data.owner:changed = false && (@request.data.cvArtifact:isset = false || @request.data.cvArtifact = \"\" || @request.data.cvArtifact.owner = @request.auth.id) && (@request.data.leadSource:isset = false || @request.data.leadSource = \"\" || @request.data.leadSource.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id) && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.cvArtifact:isset = false || @request.data.cvArtifact = \"\" || @request.data.cvArtifact.owner = @request.auth.id) && (@request.data.leadSource:isset = false || @request.data.leadSource = \"\" || @request.data.leadSource.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (cvArtifact = \"\" || cvArtifact.owner = @request.auth.id) && (leadSource = \"\" || leadSource.owner = @request.auth.id)"
   },
   {
@@ -779,7 +779,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id && @request.data.owner:changed = false && (@request.data.application:isset = false || @request.data.application.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.application:isset = false || @request.data.application.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id"
   },
   {
@@ -914,7 +914,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && @request.data.owner:changed = false",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (@request.data.owner:isset = false || @request.data.owner = owner)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
   },
   {
@@ -1072,7 +1072,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (selectedCvArtifact = \"\" || selectedCvArtifact.owner = @request.auth.id)",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (selectedCvArtifact = \"\" || selectedCvArtifact.owner = @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (selectedCvArtifact = \"\" || selectedCvArtifact.owner = @request.auth.id)",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (selectedCvArtifact = \"\" || selectedCvArtifact.owner = @request.auth.id) && @request.data.owner:changed = false && (@request.data.selectedCvArtifact:isset = false || @request.data.selectedCvArtifact = \"\" || @request.data.selectedCvArtifact.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (selectedCvArtifact = \"\" || selectedCvArtifact.owner = @request.auth.id) && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.selectedCvArtifact:isset = false || @request.data.selectedCvArtifact = \"\" || @request.data.selectedCvArtifact.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (selectedCvArtifact = \"\" || selectedCvArtifact.owner = @request.auth.id)"
   },
   {
@@ -1270,7 +1270,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && @request.data.owner:changed = false",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (@request.data.owner:isset = false || @request.data.owner = owner)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
   },
   {
@@ -1534,7 +1534,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id) && @request.data.owner:changed = false && (@request.data.promotedApplication:isset = false || @request.data.promotedApplication = \"\" || @request.data.promotedApplication.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id) && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.promotedApplication:isset = false || @request.data.promotedApplication = \"\" || @request.data.promotedApplication.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (promotedApplication = \"\" || promotedApplication.owner = @request.auth.id)"
   },
   {
@@ -1646,7 +1646,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && @request.data.owner:changed = false",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (@request.data.owner:isset = false || @request.data.owner = owner)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
   },
   {
@@ -1783,7 +1783,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id && @request.data.owner:changed = false && (@request.data.application:isset = false || @request.data.application.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.application:isset = false || @request.data.application.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && application.owner = @request.auth.id"
   },
   {
@@ -1943,7 +1943,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id) && @request.data.owner:changed = false && (@request.data.matchedApplication:isset = false || @request.data.matchedApplication = \"\" || @request.data.matchedApplication.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id) && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.matchedApplication:isset = false || @request.data.matchedApplication = \"\" || @request.data.matchedApplication.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (matchedApplication = \"\" || matchedApplication.owner = @request.auth.id)"
   },
   {
@@ -2183,7 +2183,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id) && @request.data.owner:changed = false && (@request.data.application:isset = false || @request.data.application = \"\" || @request.data.application.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id) && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.application:isset = false || @request.data.application = \"\" || @request.data.application.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (application = \"\" || application.owner = @request.auth.id)"
   },
   {
@@ -2365,7 +2365,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id) && @request.data.owner:changed = false && (@request.data.associatedApplication:isset = false || @request.data.associatedApplication = \"\" || @request.data.associatedApplication.owner = @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id) && (@request.data.owner:isset = false || @request.data.owner = owner) && (@request.data.associatedApplication:isset = false || @request.data.associatedApplication = \"\" || @request.data.associatedApplication.owner = @request.auth.id)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id && (associatedApplication = \"\" || associatedApplication.owner = @request.auth.id)"
   },
   {
@@ -2465,7 +2465,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && @request.data.owner:changed = false",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (@request.data.owner:isset = false || @request.data.owner = owner)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
   },
   {
@@ -2574,7 +2574,7 @@
     "listRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && owner = @request.auth.id",
     "createRule": "@request.auth.id != \"\" && owner = @request.auth.id",
-    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && @request.data.owner:changed = false",
+    "updateRule": "@request.auth.id != \"\" && owner = @request.auth.id && (@request.data.owner:isset = false || @request.data.owner = owner)",
     "deleteRule": "@request.auth.id != \"\" && owner = @request.auth.id"
   }
 ]

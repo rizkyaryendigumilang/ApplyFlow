@@ -65,11 +65,13 @@ describe('PocketBase schema & hook hardening invariants', () => {
   it('guards role privilege escalation, prevents owner reassignment, and aligns v0.22 hooks', () => {
     const users = findCollection('users');
     assert.equal(Object.hasOwn(users, 'manageRule'), false, 'top-level manageRule should be removed for v0.23 safety');
-    assert.match(String(users.updateRule), /@request\.data\.role:changed = false/);
+    assert.match(String(users.updateRule), /@request\.data\.role:isset = false \|\| @request\.data\.role = role/);
+    assert.doesNotMatch(String(users.updateRule), /:changed\b/, 'PocketBase v0.22 does not support :changed');
     assert.match(String(users.createRule), /@request\.data\.role:isset = false/);
 
     assert.equal(/\be\.auth\b/.test(hooksSource), false, 'main.pb.js must use $apis.requestInfo(ctx) instead of e.auth in v0.22.57');
     assert.equal(hooksSource.includes('_superusers'), false, 'main.pb.js must check reqInfo.admin instead of _superusers');
+    assert.equal(hooksSource.includes('e.records.forEach'), false, 'PocketBase Goja e.records is a Go slice without Array.prototype.forEach');
     assert.ok(hooksSource.includes('junctionGetActor'));
     assert.ok(hooksSource.includes('onRecordBeforeCreateRequest') && hooksSource.includes('e.record.set("role", "candidate")'));
     assert.ok(hooksSource.includes('onRecordAfterAuthWithOAuth2Request'));

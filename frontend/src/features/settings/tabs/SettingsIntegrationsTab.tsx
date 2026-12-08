@@ -50,9 +50,17 @@ export function SettingsIntegrationsTab({
     let active = true;
     fetchTelegramServerConfig().then((cfg) => {
       if (!active || !cfg) return;
+      const nextChatId = cfg.telegramChatId || preferences.telegramChatId;
+      const nextConfigured = Boolean(cfg.telegramBotConfigured);
+      if (
+        nextChatId === preferences.telegramChatId &&
+        nextConfigured === Boolean(preferences.telegramBotConfigured)
+      ) {
+        return;
+      }
       updatePreferences({
-        telegramChatId: cfg.telegramChatId || preferences.telegramChatId,
-        telegramBotConfigured: cfg.telegramBotConfigured,
+        telegramChatId: nextChatId,
+        telegramBotConfigured: nextConfigured,
       });
     });
     return () => {
@@ -126,7 +134,7 @@ export function SettingsIntegrationsTab({
       const res = await sendTelegramMessage({
         chatId: preferences.telegramChatId,
         botToken: telegramBotTokenInput.trim() || undefined,
-        text: `🔔 <b>Junction Career CRM · Test Ping</b>\nKoneksi Telegram berhasil terverifikasi untuk akun <b>${accountName}</b> pada <code>${new Date().toLocaleTimeString('id-ID')} WIB</code>.\nNotifikasi wawancara, status viewed HRD, dan morning briefing akan dikirimkan ke chat ini.`,
+        text: `🔔 <b>ApplyFlow Career CRM · Test Ping</b>\nKoneksi Telegram berhasil terverifikasi untuk akun <b>${accountName}</b> pada <code>${new Date().toLocaleTimeString('id-ID')} WIB</code>.\nNotifikasi wawancara, status viewed HRD, dan morning briefing akan dikirimkan ke chat ini.`,
       });
       setTelegramTestStatus(res.message);
     } catch (err) {
