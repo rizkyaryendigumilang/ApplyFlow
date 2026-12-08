@@ -106,8 +106,14 @@ describe('Production Readiness Hardening Suite', () => {
     }
 
     const mobileWf = read('.github/workflows/build-and-sync-vps.yml');
+    const webWf = read('.github/workflows/ci-cd-web-vps.yml');
     assert.ok(mobileWf.includes('node scripts/patch-capacitor-tar.mjs'));
     assert.ok(mobileWf.includes('ENABLE_USER_SCRIPT_SANDBOXING=NO'));
     assert.ok(mobileWf.includes('pod install --repo-update'));
+    assert.ok(mobileWf.includes('runs-on: macos-15'));
+    assert.equal(mobileWf.includes('macos-14'), false, 'macos-14 runner image is retired');
+    assert.equal(mobileWf.includes('@v4'), false, 'mobile workflow should not use deprecated Node 20 @v4 actions');
+    assert.equal(webWf.includes('@v4'), false, 'web workflow should not use deprecated Node 20 @v4 actions');
+    assert.ok(mobileWf.includes('softprops/action-gh-release@v3'));
   });
 });

@@ -114,10 +114,13 @@ export function generateMorningBriefingText({
   }
 
   msg += `💡 <i>Catatan: Mengirimkan pesan tindak lanjut secara santun 5-7 hari setelah melamar terbukti meningkatkan respons rekruter.</i>\n\n`;
+  const basePath = (
+    ((import.meta as { env?: { BASE_URL?: string } })?.env?.BASE_URL || '/')
+  ).replace(/\/?$/, '/');
   const appOrigin =
     typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'http://localhost:5173';
+      ? `${window.location.origin}${basePath}`
+      : 'http://localhost:5173/';
   msg += `🔗 <a href="${appOrigin}">Buka Junction Career CRM</a>`;
 
   return msg;

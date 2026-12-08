@@ -59,7 +59,8 @@ function WebClipperModalContent({
   const [isImporting, setIsImporting] = useState(false);
 
   // Bookmarklet Code snippet
-  const appOrigin = window.location.origin;
+  const basePath = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+  const appUrl = `${window.location.origin}${basePath}`;
   const bookmarkletCode = `javascript:(function(){
     try {
       const url = window.location.href;
@@ -78,7 +79,7 @@ function WebClipperModalContent({
         source: window.location.hostname.replace('www.', '')
       });
 
-      const targetUrl = '${appOrigin}/?clip=true&' + query.toString();
+      const targetUrl = '${appUrl}?clip=true&' + query.toString();
       window.open(targetUrl, '_blank');
     } catch(e) {
       alert('Career CRM Clipper Error: ' + e.message);
