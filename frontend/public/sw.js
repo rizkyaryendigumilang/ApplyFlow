@@ -1,4 +1,4 @@
-const CACHE_NAME = 'junction-pwa-v3';
+const CACHE_NAME = 'applyflow-pwa-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -6,56 +6,87 @@ const STATIC_ASSETS = [
   '/favicon.svg',
 ];
 
-// Install: Cache critical shell assets
+function getScopeIndexUrl() {
+  try {
+    if (self.registration && self.registration.scope) {
+      return new URL('index.html', self.registration.scope).toString();
+    }
+  } catch {
+    // ignore URL parse error
+  }
+  return '/index.html';
+}
+
+// Install: Pre-cache critical app shell assets and activate immediately
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(STATIC_ASSETS);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
   );
   self.skipWaiting();
 });
 
-// Activate: Prune stale cache versions
+// Activate: Prune all stale cache versions (including junction-pwa-v3)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    })
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (key !== CACHE_NAME) {
+              return caches.delete(key);
+            }
+          })
+        )
+      )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-// Fetch: Stale-While-Revalidate for app assets, Network-First for API
+// Fetch: Network-First for HTML/navigation (prevents stale chunk hashes after deploy),
+// Cache-checked Stale-While-Revalidate for safe static assets only, Network-Only for API.
 self.addEventListener('fetch', (event) => {
-  // Pass non-GET and real-time backend API requests straight to network
-  if (event.request.method !== 'GET' || event.request.url.includes('/api/')) {
+  const req = event.request;
+  if (req.method !== 'GET' || req.url.includes('/api/') || req.url.includes('/applyflow-pb/')) {
+    return;
+  }
+
+  const acceptHeader = req.headers.get('accept') || '';
+  const isNavigation =
+    req.mode === 'navigate' ||
+    acceptHeader.includes('text/html') ||
+    /\/(?:index\.html)?(?:\?.*)?$/.test(req.url);
+
+  if (isNavigation) {
+    event.respondWith(
+      fetch(req)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(getScopeIndexUrl(), clone));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(getScopeIndexUrl()).then((r) => r || caches.match('/index.html')))
+    );
     return;
   }
 
   event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
+    caches.match(req).then((cachedResponse) => {
+      const fetchPromise = fetch(req)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          const ct = (networkResponse && networkResponse.headers.get('content-type')) || '';
+          const isJsOrCssAsset = /\/assets\/.*\.(?:js|css)(?:\?|$)/i.test(req.url);
+          const isHtmlFallbackForAsset = isJsOrCssAsset && ct.includes('text/html');
+
+          if (networkResponse && networkResponse.status === 200 && !isHtmlFallbackForAsset) {
             const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
           }
           return networkResponse;
         })
-        .catch(() => {
-          // If offline and request is an HTML navigation, return cached index.html
-          if (event.request.mode === 'navigate') {
-            return caches.match('/index.html');
-          }
-          return cachedResponse;
-        });
+        .catch(() => cachedResponse);
 
       return cachedResponse || fetchPromise;
     })
