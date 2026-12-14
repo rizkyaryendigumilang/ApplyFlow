@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Calendar, Check, Copy, Download, Lock, Mail, RefreshCw, Send, Smartphone, Trash2 } from 'lucide-react';
 import { isOfflineMode } from '../../../lib/pocketbase';
+import { fetchOrRotateCalendarToken } from '../../../lib/ai-server-assist';
 import { useRecruitmentNotifications } from '../../../hooks/useRecruitmentNotifications';
 import type { Application, Interview } from '../../../lib/pb-types';
 import type { CRMPreferences } from '../../../hooks/usePreferences';
@@ -33,6 +34,9 @@ export function SettingsIntegrationsTab({
   const [isSyncingGmail, setIsSyncingGmail] = useState(false);
   const [gmailSyncStatus, setGmailSyncStatus] = useState<string | null>(null);
   const [webcalCopied, setWebcalCopied] = useState(false);
+  const [webcalFeedUrl, setWebcalFeedUrl] = useState('');
+  const [webcalLoading, setWebcalLoading] = useState(false);
+  const [webcalError, setWebcalError] = useState('');
   const {
     gmailConnection,
     notifications,
@@ -505,7 +509,7 @@ export function SettingsIntegrationsTab({
           <div>
             <h3>Sinkronisasi Kalender (ICS Feed)</h3>
             <p className="setting-desc">
-              Ekspor semua jadwal wawancara ke Google Calendar, Apple Calendar, atau Outlook.
+              Ekspor jadwal wawancara ke Google Calendar, Apple Calendar, atau Outlook, atau buat URL feed WebCal live terautentikasi token.
             </p>
           </div>
         </div>
@@ -514,23 +518,85 @@ export function SettingsIntegrationsTab({
           <button type="button" className="primary compact-btn" onClick={handleExportICS}>
             <Download size={14} /> Download File .ICS ({interviews.length} Sesi Interview)
           </button>
-          <button
-            type="button"
-            className="secondary compact-btn"
-            onClick={() => {
-              navigator.clipboard
-                ?.writeText('https://junction.local/api/calendar/feed.ics')
-                .then(() => {
-                  setWebcalCopied(true);
-                  setTimeout(() => setWebcalCopied(false), 2500);
-                })
-                .catch(() => {});
-            }}
-          >
-            {webcalCopied ? <Check size={12} /> : <Copy size={12} />}{' '}
-            {webcalCopied ? 'URL WebCal Tersalin' : 'Salin URL WebCal Feed'}
-          </button>
+          {!isOfflineMode() && (
+            <>
+              <button
+                type="button"
+                className="secondary compact-btn"
+                disabled={webcalLoading}
+                onClick={async () => {
+                  setWebcalError('');
+                  setWebcalLoading(true);
+                  try {
+                    const res = await fetchOrRotateCalendarToken('get', false);
+                    setWebcalFeedUrl(res.feedUrl);
+                    await navigator.clipboard?.writeText(res.feedUrl).catch(() => {});
+                    setWebcalCopied(true);
+                    setTimeout(() => setWebcalCopied(false), 2500);
+                  } catch (err) {
+                    setWebcalError(err instanceof Error ? err.message : 'Gagal membuat URL WebCal.');
+                  } finally {
+                    setWebcalLoading(false);
+                  }
+                }}
+              >
+                {webcalCopied ? <Check size={12} /> : <Copy size={12} />}{' '}
+                {webcalLoading
+                  ? 'Membuat Token...'
+                  : webcalCopied
+                  ? 'URL Feed Tersalin'
+                  : 'Salin URL Feed Live'}
+              </button>
+              <button
+                type="button"
+                className="secondary compact-btn"
+                disabled={webcalLoading}
+                title="Putar token agar URL WebCal lama tidak lagi berlaku"
+                onClick={async () => {
+                  setWebcalError('');
+                  setWebcalLoading(true);
+                  try {
+                    const res = await fetchOrRotateCalendarToken('get', true);
+                    setWebcalFeedUrl(res.feedUrl);
+                    await navigator.clipboard?.writeText(res.feedUrl).catch(() => {});
+                    setWebcalCopied(true);
+                    setTimeout(() => setWebcalCopied(false), 2500);
+                  } catch (err) {
+                    setWebcalError(err instanceof Error ? err.message : 'Gagal memutar token.');
+                  } finally {
+                    setWebcalLoading(false);
+                  }
+                }}
+              >
+                <RefreshCw size={12} /> Putar Token
+              </button>
+            </>
+          )}
         </div>
+
+        {webcalFeedUrl && (
+          <div style={{ marginTop: 10 }}>
+            <input
+              type="text"
+              readOnly
+              value={webcalFeedUrl}
+              onClick={(e) => (e.target as HTMLInputElement).select()}
+              className="disabled-input"
+              style={{ width: '100%', fontFamily: 'monospace', fontSize: 11 }}
+              aria-label="Live WebCal Feed URL"
+            />
+          </div>
+        )}
+        {isOfflineMode() && (
+          <p className="setting-desc" style={{ marginTop: 8 }}>
+            Mode Lokal (Offline): WebCal live hanya aktif saat login Cloud; gunakan tombol Download File .ICS di atas.
+          </p>
+        )}
+        {webcalError && (
+          <div className="feedback-banner err" style={{ marginTop: 8 }}>
+            {webcalError}
+          </div>
+        )}
       </div>
     </div>
   );

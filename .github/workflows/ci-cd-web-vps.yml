@@ -53,8 +53,57 @@ jobs:
           npm ci --no-audit --no-fund
           npm --prefix frontend ci --no-audit --no-fund
 
-      - name: Run automated tests and schema/auth checks
-        run: npm test
+      - name: Run automated tests, typecheck, and schema/auth checks
+        run: |
+          npm test
+          npm run typecheck
+
+      - name: Run live PocketBase v0.22 backend contract suite
+        env:
+          PB_VERSION: '0.22.57'
+          PB_SHA256: 'c1192ffbb40f8c82e5cbab42d9f6385be149870a1cf185c7585bf9b3d648d1d8'
+          PB_ENV: development
+          ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+          REQUIRE_EMAIL_VERIFICATION: 'false'
+        run: |
+          set -euo pipefail
+          pb_dir="$(mktemp -d)"
+          trap 'kill "${PB_PID:-0}" 2>/dev/null || true; rm -rf "$pb_dir"' EXIT
+
+          curl -sSLf "https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_amd64.zip" -o "$pb_dir/pb.zip"
+          echo "${PB_SHA256}  $pb_dir/pb.zip" | sha256sum -c -
+          unzip -q "$pb_dir/pb.zip" -d "$pb_dir"
+          chmod +x "$pb_dir/pocketbase"
+          cp -r pocketbase/pb_migrations "$pb_dir/pb_migrations"
+          cp -r pocketbase/pb_hooks "$pb_dir/pb_hooks"
+
+          "$pb_dir/pocketbase" migrate --dir="$pb_dir/pb_data" --migrationsDir="$pb_dir/pb_migrations" --hooksDir="$pb_dir/pb_hooks"
+          "$pb_dir/pocketbase" serve --http=127.0.0.1:8090 --dir="$pb_dir/pb_data" --migrationsDir="$pb_dir/pb_migrations" --hooksDir="$pb_dir/pb_hooks" >/tmp/pb-contract.log 2>&1 &
+          PB_PID=$!
+
+          for i in $(seq 1 30); do
+            if curl -sSf http://127.0.0.1:8090/api/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -sSf http://127.0.0.1:8090/api/health >/dev/null
+
+          suffix="$(date +%s)"
+          export PB_TEST_URL="http://127.0.0.1:8090"
+          export PB_TEST_EMAIL_A="contract-a-${suffix}@example.com"
+          export PB_TEST_PASSWORD_A="ContractPass123!"
+          export PB_TEST_EMAIL_B="contract-b-${suffix}@example.com"
+          export PB_TEST_PASSWORD_B="ContractPass123!"
+
+          curl -sSf -X POST "$PB_TEST_URL/api/collections/users/records" \
+            -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$PB_TEST_EMAIL_A\",\"password\":\"$PB_TEST_PASSWORD_A\",\"passwordConfirm\":\"$PB_TEST_PASSWORD_A\",\"displayName\":\"Contract A\"}" >/dev/null
+          curl -sSf -X POST "$PB_TEST_URL/api/collections/users/records" \
+            -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$PB_TEST_EMAIL_B\",\"password\":\"$PB_TEST_PASSWORD_B\",\"passwordConfirm\":\"$PB_TEST_PASSWORD_B\",\"displayName\":\"Contract B\"}" >/dev/null
+
+          node scripts/backend-contract.mjs || { cat /tmp/pb-contract.log; exit 1; }
 
       - name: Build production web bundle (/applyflow/)
         env:
@@ -73,7 +122,8 @@ jobs:
           idx.write_text(
               idx.read_text(encoding="utf-8")
               .replace('href="/manifest.json"', 'href="/applyflow/manifest.json"')
-              .replace('href="/favicon.svg"', 'href="/applyflow/favicon.svg"'),
+              .replace('href="/favicon.svg"', 'href="/applyflow/favicon.svg"')
+              .replace('href="/icon-192.png"', 'href="/applyflow/icon-192.png"'),
               encoding="utf-8",
           )
 
@@ -81,10 +131,18 @@ jobs:
           if man.exists():
               man.write_text(
                   man.read_text(encoding="utf-8")
+                  .replace('"start_url": "./"', '"start_url": "/applyflow/"')
                   .replace('"start_url": "/"', '"start_url": "/applyflow/"')
+                  .replace('"scope": "./"', '"scope": "/applyflow/"')
                   .replace('"scope": "/"', '"scope": "/applyflow/"')
+                  .replace('"./?module=', '"/applyflow/?module=')
                   .replace('"/?module=', '"/applyflow/?module=')
-                  .replace('"/favicon.svg"', '"/applyflow/favicon.svg"'),
+                  .replace('"./favicon.svg"', '"/applyflow/favicon.svg"')
+                  .replace('"/favicon.svg"', '"/applyflow/favicon.svg"')
+                  .replace('"./icon-192.png"', '"/applyflow/icon-192.png"')
+                  .replace('"/icon-192.png"', '"/applyflow/icon-192.png"')
+                  .replace('"./icon-512.png"', '"/applyflow/icon-512.png"')
+                  .replace('"/icon-512.png"', '"/applyflow/icon-512.png"'),
                   encoding="utf-8",
               )
 
@@ -92,9 +150,15 @@ jobs:
           if sw.exists():
               sw.write_text(
                   sw.read_text(encoding="utf-8")
+                  .replace("'./index.html'", "'/applyflow/index.html'")
                   .replace("'/index.html'", "'/applyflow/index.html'")
+                  .replace("'./manifest.json'", "'/applyflow/manifest.json'")
                   .replace("'/manifest.json'", "'/applyflow/manifest.json'")
+                  .replace("'./favicon.svg'", "'/applyflow/favicon.svg'")
                   .replace("'/favicon.svg'", "'/applyflow/favicon.svg'")
+                  .replace("'./icon-192.png'", "'/applyflow/icon-192.png'")
+                  .replace("'/icon-192.png'", "'/applyflow/icon-192.png'")
+                  .replace("  './',", "  '/applyflow/',")
                   .replace("  '/',", "  '/applyflow/',"),
                   encoding="utf-8",
               )
@@ -116,6 +180,8 @@ jobs:
           test -s frontend/dist/index.html
           test -s frontend/dist/manifest.json
           test -s frontend/dist/sw.js
+          test -s frontend/dist/icon-192.png
+          test -s frontend/dist/icon-512.png
           test -d frontend/dist/assets
           grep -q '/applyflow/assets/' frontend/dist/index.html
           grep -q '/applyflow/manifest.json' frontend/dist/index.html

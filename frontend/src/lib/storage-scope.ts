@@ -8,6 +8,7 @@ export const USER_SCOPED_BASE_KEYS = [
   'career_crm_recruitment_notifications',
   'career_crm_gmail_connection',
   'career_crm_team_members',
+  'applyflow_cv_artifacts_v1',
   'applyflow_scraped_jobs_v1',
   'applyflow_custom_job_platforms',
   'junction_crm_preferences',
@@ -130,4 +131,67 @@ export function clearUserAndLegacyCache(userId?: string | null, storage?: Storag
     clearScopedCache(`user_${userId.trim()}`, storage);
   }
   clearLegacyGlobalCache(storage);
+}
+
+export interface GuestMigrationSnapshot {
+  hasData: boolean;
+  applicationCount: number;
+  interviewCount: number;
+  offerCount: number;
+  leadCount: number;
+  cvCount: number;
+  payload: {
+    applications: unknown[];
+    interviews: unknown[];
+    offers: unknown[];
+    leads: unknown[];
+    cvs: unknown[];
+    profile?: unknown;
+    preferences?: unknown;
+  };
+}
+
+export function inspectGuestLocalData(storage?: Storage): GuestMigrationSnapshot {
+  const applications = readScopedJson<unknown[]>('career_crm_mock_applications', [], storage, null);
+  const interviews = readScopedJson<unknown[]>('career_crm_interviews', [], storage, null);
+  const offers = readScopedJson<unknown[]>('career_crm_offers', [], storage, null);
+  const leads = readScopedJson<unknown[]>('career_crm_job_leads', [], storage, null);
+  const cvs = readScopedJson<unknown[]>('applyflow_cv_artifacts_v1', [], storage, null);
+  const profile = readScopedJson<Record<string, unknown> | null>('career_crm_candidate_profile', null, storage, null);
+  const preferences = readScopedJson<Record<string, unknown> | null>('junction_crm_preferences', null, storage, null);
+
+  const safeApps = Array.isArray(applications) ? applications : [];
+  const safeInterviews = Array.isArray(interviews) ? interviews : [];
+  const safeOffers = Array.isArray(offers) ? offers : [];
+  const safeLeads = Array.isArray(leads) ? leads : [];
+  const safeCvs = Array.isArray(cvs) ? cvs : [];
+
+  const hasData =
+    safeApps.length > 0 ||
+    safeInterviews.length > 0 ||
+    safeOffers.length > 0 ||
+    safeLeads.length > 0 ||
+    safeCvs.length > 0;
+
+  return {
+    hasData,
+    applicationCount: safeApps.length,
+    interviewCount: safeInterviews.length,
+    offerCount: safeOffers.length,
+    leadCount: safeLeads.length,
+    cvCount: safeCvs.length,
+    payload: {
+      applications: safeApps,
+      interviews: safeInterviews,
+      offers: safeOffers,
+      leads: safeLeads,
+      cvs: safeCvs,
+      ...(profile ? { profile } : {}),
+      ...(preferences ? { preferences } : {}),
+    },
+  };
+}
+
+export function clearGuestLocalData(storage?: Storage): void {
+  clearScopedCache('guest', storage);
 }

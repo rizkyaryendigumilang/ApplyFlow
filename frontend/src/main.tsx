@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Capacitor } from '@capacitor/core';
 import './styles.css';
-import App from './App';
 import { AuthGate } from './components/AuthGate';
 import { ErrorBoundary } from './components/ErrorBoundary';
+
+const App = lazy(() => import('./App'));
 
 // Register PWA Service Worker only on non-native web production builds
 if ('serviceWorker' in navigator && !Capacitor.isNativePlatform()) {
@@ -29,7 +30,9 @@ createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <AuthGate>
-        <App />
+        <Suspense fallback={<div className="min-h-screen flex items-center justify-center text-xs text-zinc-500">Memuat workspace ApplyFlow...</div>}>
+          <App />
+        </Suspense>
       </AuthGate>
     </ErrorBoundary>
   </React.StrictMode>

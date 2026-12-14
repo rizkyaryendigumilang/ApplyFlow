@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Printer } from 'lucide-react';
+import { ExternalLink, FileText, Printer, Star, Trash2, Upload } from 'lucide-react';
 import { getActiveUserId, isOfflineMode, pb } from '../../../lib/pocketbase';
 import { scopedStorageKey } from '../../../lib/storage-scope';
-import type { CandidateProfile } from '../../../lib/pb-types';
+import { extractCvDocumentText } from '../../../lib/cv-file-extractor';
+import type { CandidateProfile, CVArtifact } from '../../../lib/pb-types';
 
 const AVATAR_PREVIEW_BASE_KEY = 'applyflow_avatar_preview';
 
@@ -14,6 +15,18 @@ interface SettingsAccountTabProps {
   accountEmail: string;
   userInitials: string;
   onOpenAtsResume: () => void;
+  cvs?: CVArtifact[];
+  onUploadCvFile?: (params: {
+    file: File;
+    version: string;
+    label: string;
+    targetRole?: string;
+    isMaster?: boolean;
+    extractedText?: string;
+  }) => Promise<CVArtifact>;
+  onSaveCvArtifact?: (data: Partial<CVArtifact> & { id?: string }) => Promise<CVArtifact>;
+  onDeleteCvArtifact?: (id: string) => Promise<void>;
+  getCvFileUrl?: (cv: CVArtifact) => string;
 }
 
 export function SettingsAccountTab({
@@ -24,6 +37,11 @@ export function SettingsAccountTab({
   accountEmail,
   userInitials,
   onOpenAtsResume,
+  cvs = [],
+  onUploadCvFile,
+  onSaveCvArtifact,
+  onDeleteCvArtifact,
+  getCvFileUrl,
 }: SettingsAccountTabProps) {
   const [accountHeadline, setAccountHeadline] = useState(profile.headline || '');
   const [accountPhone, setAccountPhone] = useState(profile.phone || '');
@@ -53,6 +71,46 @@ export function SettingsAccountTab({
   const [avatarMsg, setAvatarMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [cvVersionInput, setCvVersionInput] = useState('');
+  const [cvLabelInput, setCvLabelInput] = useState('');
+  const [cvUploadMsg, setCvUploadMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [isUploadingCv, setIsUploadingCv] = useState(false);
+  const [confirmDeleteCvId, setConfirmDeleteCvId] = useState<string | null>(null);
+  const cvFileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleCvFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onUploadCvFile) return;
+
+    setIsUploadingCv(true);
+    setCvUploadMsg(null);
+    try {
+      const { text, note } = await extractCvDocumentText(file);
+      const baseName = file.name.replace(/\.[^.]+$/, '');
+      const version = cvVersionInput.trim() || `CV-${Date.now().toString(36).toUpperCase()}`;
+      const label = cvLabelInput.trim() || baseName.slice(0, 100);
+      await onUploadCvFile({
+        file,
+        version,
+        label,
+        targetRole: profile.targetRoles?.[0] || profile.headline || '',
+        isMaster: cvs.length === 0,
+        extractedText: text,
+      });
+      setCvVersionInput('');
+      setCvLabelInput('');
+      setCvUploadMsg({ type: 'ok', text: `CV "${label}" (${version}) berhasil disimpan. ${note}` });
+    } catch (err) {
+      setCvUploadMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Gagal mengunggah dokumen CV.',
+      });
+    } finally {
+      setIsUploadingCv(false);
+    }
+  };
 
   useEffect(() => {
     setAccountHeadline(profile.headline || '');
@@ -285,6 +343,143 @@ export function SettingsAccountTab({
             <Printer size={14} /> Buka Harvard ATS Formatter
           </button>
         </div>
+
+        {onUploadCvFile && (
+          <div style={{ marginTop: 18, paddingTop: 16, borderTop: '1px solid rgba(113,113,122,0.2)' }}>
+            <h4 className="text-xs font-semibold mb-1.5 flex items-center gap-1.5">
+              <FileText size={14} /> Arsip Dokumen CV (PDF / DOCX / TXT / MD)
+            </h4>
+            <p className="setting-desc mb-3">
+              Unggah berkas CV asli Anda (maks 10 MB) untuk dilampirkan ke versi CV di PocketBase dan diekstrak teksnya sebagai referensi pencocokan ATS.
+            </p>
+            <div className="form-grid-2 mb-2.5">
+              <label>
+                Kode Versi CV (opsional)
+                <input
+                  value={cvVersionInput}
+                  onChange={(e) => setCvVersionInput(e.target.value)}
+                  placeholder="e.g. CV-Backend-v3"
+                />
+              </label>
+              <label>
+                Label / Peruntukan (opsional)
+                <input
+                  value={cvLabelInput}
+                  onChange={(e) => setCvLabelInput(e.target.value)}
+                  placeholder="e.g. Senior Go / Platform"
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={cvFileInputRef}
+                type="file"
+                accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+                className="hidden"
+                onChange={(e) => void handleCvFileUpload(e)}
+              />
+              <button
+                type="button"
+                className="secondary compact-btn inline-flex items-center gap-1.5"
+                disabled={isUploadingCv}
+                onClick={() => cvFileInputRef.current?.click()}
+              >
+                <Upload size={13} />
+                <span>{isUploadingCv ? 'Mengunggah & Mengekstrak...' : 'Unggah File CV'}</span>
+              </button>
+              <span className="micro-note">Format: PDF, DOCX, TXT, MD (Maks 10 MB)</span>
+            </div>
+
+            {cvUploadMsg && (
+              <div className={`feedback-banner ${cvUploadMsg.type} mt-2.5`}>{cvUploadMsg.text}</div>
+            )}
+
+            {cvs.length > 0 && (
+              <div className="mt-3 space-y-2">
+                {cvs.map((cv) => {
+                  const fileUrl = getCvFileUrl ? getCvFileUrl(cv) : '';
+                  return (
+                    <div
+                      key={cv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/40 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5 flex-wrap">
+                          <span>{cv.label}</span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                            {cv.version}
+                          </span>
+                          {cv.isMaster && (
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                              Master
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-zinc-500 mt-0.5">
+                          {cv.fileName ? `Berkas: ${cv.fileName}` : 'Format ATS terstruktur'}{' '}
+                          {cv.atsScore ? `· Skor ATS ${cv.atsScore}/100` : ''} · {cv.applications || 0} lamaran
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {fileUrl && (
+                          <a
+                            href={fileUrl}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="secondary compact-btn inline-flex items-center gap-1 text-[11px]"
+                          >
+                            <ExternalLink size={12} /> Unduh
+                          </a>
+                        )}
+                        {onSaveCvArtifact && !cv.isMaster && (
+                          <button
+                            type="button"
+                            className="secondary compact-btn inline-flex items-center gap-1 text-[11px]"
+                            onClick={() => void onSaveCvArtifact({ id: cv.id, isMaster: true })}
+                            title="Jadikan Master CV"
+                          >
+                            <Star size={12} /> Set Master
+                          </button>
+                        )}
+                        {onDeleteCvArtifact &&
+                          (confirmDeleteCvId === cv.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                className="primary compact-btn text-[11px]"
+                                onClick={() => {
+                                  setConfirmDeleteCvId(null);
+                                  void onDeleteCvArtifact(cv.id);
+                                }}
+                              >
+                                Hapus
+                              </button>
+                              <button
+                                type="button"
+                                className="secondary compact-btn text-[11px]"
+                                onClick={() => setConfirmDeleteCvId(null)}
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="secondary compact-btn inline-flex items-center gap-1 text-[11px]"
+                              onClick={() => setConfirmDeleteCvId(cv.id)}
+                              title="Hapus CV ini"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="settings-card">

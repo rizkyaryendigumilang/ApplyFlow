@@ -1,5 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
-import type { Application, ApplicationDraft, CandidateProfile, Interview, JobLead, OfferRecord } from './lib/pb-types';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import type { Application, ApplicationDraft, CandidateProfile, CVArtifact, Interview, JobLead, OfferRecord } from './lib/pb-types';
+import { getActiveUserId } from './lib/pocketbase';
+import { clearGuestLocalData, inspectGuestLocalData } from './lib/storage-scope';
+import { syncInterviewReminders } from './lib/native-notifications';
 import { useApplications } from './hooks/useApplications';
 import { useCVArtifacts } from './hooks/useCVArtifacts';
 import { useInterviews } from './hooks/useInterviews';
@@ -16,16 +19,44 @@ import { saveAutoBackupSnapshot, type BackupDataPayload } from './lib/data-trans
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
 import { AppRouter } from './components/layout/AppRouter';
-import { KeyboardShortcutsModal } from './components/layout/KeyboardShortcutsModal';
-import { AddOpportunityModal } from './components/layout/AddOpportunityModal';
-import { ApplicationDrawer } from './features/application-detail/ApplicationDrawer';
-import { FollowUpModal } from './features/application-detail/FollowUpModal';
-import { NotificationCenter } from './features/notifications/NotificationCenter';
-import { StarCoachModal } from './features/interview-prep/StarCoachModal';
-import { AtsResumeFormatterModal } from './features/resume-formatter/AtsResumeFormatterModal';
 
 export type { Module } from './lib/navigation';
 
+const KeyboardShortcutsModal = lazy(() =>
+  import('./components/layout/KeyboardShortcutsModal').then((m) => ({
+    default: m.KeyboardShortcutsModal,
+  }))
+);
+const AddOpportunityModal = lazy(() =>
+  import('./components/layout/AddOpportunityModal').then((m) => ({
+    default: m.AddOpportunityModal,
+  }))
+);
+const ApplicationDrawer = lazy(() =>
+  import('./features/application-detail/ApplicationDrawer').then((m) => ({
+    default: m.ApplicationDrawer,
+  }))
+);
+const FollowUpModal = lazy(() =>
+  import('./features/application-detail/FollowUpModal').then((m) => ({
+    default: m.FollowUpModal,
+  }))
+);
+const NotificationCenter = lazy(() =>
+  import('./features/notifications/NotificationCenter').then((m) => ({
+    default: m.NotificationCenter,
+  }))
+);
+const StarCoachModal = lazy(() =>
+  import('./features/interview-prep/StarCoachModal').then((m) => ({
+    default: m.StarCoachModal,
+  }))
+);
+const AtsResumeFormatterModal = lazy(() =>
+  import('./features/resume-formatter/AtsResumeFormatterModal').then((m) => ({
+    default: m.AtsResumeFormatterModal,
+  }))
+);
 const GlobalSearchModal = lazy(() =>
   import('./features/search/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
 );
@@ -38,7 +69,7 @@ const OnboardingWizardModal = lazy(() =>
 function App() {
   useTheme();
   const { applications, loading, error, updateStatus, update, add, remove } = useApplications();
-  const { cvs, error: cvError } = useCVArtifacts();
+  const { cvs, error: cvError, saveCvArtifact } = useCVArtifacts();
   const { interviews, error: interviewError, addInterview, updateInterview } = useInterviews();
   const { addEvent } = useApplicationEvents();
   const { profile, saveProfile } = useCandidateProfile();
@@ -54,6 +85,26 @@ function App() {
     jobLeads,
     query: modals.query,
   });
+
+  const activeCloudUserId = getActiveUserId();
+  const [guestMigrationVersion, setGuestMigrationVersion] = useState(0);
+  const [guestMigrationDismissed, setGuestMigrationDismissed] = useState(false);
+  const [isMigratingGuest, setIsMigratingGuest] = useState(false);
+  const [guestMigrationMessage, setGuestMigrationMessage] = useState<string | null>(null);
+
+  const guestSnapshot = useMemo(
+    () => (activeCloudUserId ? inspectGuestLocalData() : null),
+    [activeCloudUserId, guestMigrationVersion]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    void syncInterviewReminders(
+      interviews,
+      Boolean(preferences.notifyBrowserPush),
+      preferences.interviewReminderHours || 24
+    );
+  }, [interviews, preferences.notifyBrowserPush, preferences.interviewReminderHours]);
 
   const toBackupOffers = useCallback(
     (items: StoredOfferPackage[]): OfferRecord[] =>
@@ -215,12 +266,48 @@ function App() {
       }
       if (restoredLeads > 0) restoredSections.push(`${restoredLeads} leads`);
 
+      let restoredCvs = 0;
+      const existingCvVersions = new Set(cvs.map((c) => (c.version || '').trim().toLowerCase()));
+      for (const cv of (payload.cvs || []) as CVArtifact[]) {
+        const ver = (cv.version || '').trim();
+        if (!ver || existingCvVersions.has(ver.toLowerCase())) continue;
+        existingCvVersions.add(ver.toLowerCase());
+        await saveCvArtifact({
+          version: ver,
+          label: cv.label || ver,
+          targetRole: cv.targetRole,
+          isMaster: Boolean(cv.isMaster),
+          atsScore: cv.atsScore,
+          content: cv.content,
+        });
+        restoredCvs++;
+      }
+      if (restoredCvs > 0) restoredSections.push(`${restoredCvs} CV`);
+
       const suffix = restoredSections.length ? `, plus ${restoredSections.join(', ')}` : '';
       const skipNote = skippedApps > 0 ? ` (${skippedApps} duplikat dilewati)` : '';
       return `Pemulihan selesai: ${restoredApps} lamaran baru ditambahkan${skipNote}${suffix}.`;
     },
-    [applications, interviews, offers, jobLeads, add, saveProfile, updatePreferences, addInterview, addOffer, addLead]
+    [applications, cvs, interviews, offers, jobLeads, add, saveProfile, updatePreferences, addInterview, addOffer, addLead, saveCvArtifact]
   );
+
+  const handleMigrateGuestToCloud = useCallback(async () => {
+    if (!guestSnapshot?.hasData || isMigratingGuest) return;
+    setIsMigratingGuest(true);
+    try {
+      const msg = await handleRestoreBackup(guestSnapshot.payload as BackupDataPayload);
+      clearGuestLocalData();
+      setGuestMigrationVersion((v) => v + 1);
+      setGuestMigrationDismissed(true);
+      setGuestMigrationMessage(`Migrasi Mode Lokal selesai: ${msg}`);
+    } catch (err) {
+      setGuestMigrationMessage(
+        err instanceof Error ? `Gagal migrasi data lokal: ${err.message}` : 'Gagal migrasi data lokal.'
+      );
+    } finally {
+      setIsMigratingGuest(false);
+    }
+  }, [guestSnapshot, isMigratingGuest, handleRestoreBackup]);
 
   const activeDrawer = useMemo(
     () => (modals.drawerId ? applications.find((a) => a.id === modals.drawerId) ?? null : null),
@@ -253,6 +340,47 @@ function App() {
         unreadAlertsCount={stats.unreadAlertsCount}
         loading={loading}
       >
+        {guestMigrationMessage && (
+          <div className="mb-4 px-4 py-2.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-3">
+            <span>{guestMigrationMessage}</span>
+            <button
+              type="button"
+              onClick={() => setGuestMigrationMessage(null)}
+              className="font-semibold underline shrink-0"
+            >
+              Tutup
+            </button>
+          </div>
+        )}
+
+        {activeCloudUserId && guestSnapshot?.hasData && !guestMigrationDismissed && !guestMigrationMessage && (
+          <div className="mb-4 px-4 py-3 rounded-xl border border-amber-200 dark:border-amber-800/80 bg-amber-50/80 dark:bg-amber-950/30 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <strong className="block font-semibold">Data Mode Lokal (Offline) Terdeteksi</strong>
+              <span className="text-[11px] opacity-90">
+                Tersimpan {guestSnapshot.applicationCount} lamaran, {guestSnapshot.interviewCount} interview, dan {guestSnapshot.leadCount} lead di browser ini. Gabungkan ke akun Cloud Anda?
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={isMigratingGuest}
+                onClick={() => void handleMigrateGuestToCloud()}
+                className="px-3 py-1.5 rounded-lg bg-amber-900 text-white hover:bg-amber-800 text-[11px] font-semibold disabled:opacity-50"
+              >
+                {isMigratingGuest ? 'Memigrasikan...' : 'Gabungkan ke Akun Cloud'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setGuestMigrationDismissed(true)}
+                className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 text-[11px] font-medium hover:bg-amber-100/60 dark:hover:bg-amber-900/30"
+              >
+                Nanti
+              </button>
+            </div>
+          </div>
+        )}
+
         <AppRouter
           module={modals.module}
           applications={applications}
@@ -285,59 +413,66 @@ function App() {
         />
       </AppShell>
 
-      {activeDrawer && (
-        <ApplicationDrawer
-          application={activeDrawer}
-          onClose={modals.closeDrawer}
-          onUpdateStatus={updateStatus}
-          onUpdate={update}
-          onOpenFollowUp={modals.setFollowUpApp}
-          onDelete={remove}
-          interviews={interviews}
-          onAddInterview={addInterview}
-          onUpdateInterview={updateInterview}
-        />
-      )}
-
-      {modals.showAdd && (
-        <AddOpportunityModal onClose={() => modals.setShowAdd(false)} onAdd={add} />
-      )}
-
-      {modals.followUpApp && (
-        <FollowUpModal
-          application={modals.followUpApp}
-          onClose={() => modals.setFollowUpApp(null)}
-          onLogFollowUp={async (appId, nextFollowUpDate, note) => {
-            await update(appId, { nextFollowUp: nextFollowUpDate });
-            await addEvent({
-              application: appId,
-              eventType: 'recruiter_contacted',
-              sourcePlatform: 'manual',
-              rawSubject: 'Follow-Up Anti-Ghosting Terkirim',
-              evidenceSnippet: note,
-            });
-          }}
-        />
-      )}
-
-      <NotificationCenter
-        isOpen={modals.isNotificationOpen}
-        onClose={() => modals.setIsNotificationOpen(false)}
-        applications={applications}
-        interviews={interviews}
-        onSelectApplication={(app: Application) => {
-          modals.openDrawer(app);
-          modals.navigateTo('pipeline');
-        }}
-      />
-
       <ErrorBoundary fallback={null}>
         <Suspense fallback={null}>
-          <AtsResumeFormatterModal
-            isOpen={modals.isAtsResumeOpen}
-            onClose={() => modals.setIsAtsResumeOpen(false)}
-            profile={profile}
-          />
+          {activeDrawer && (
+            <ApplicationDrawer
+              application={activeDrawer}
+              onClose={modals.closeDrawer}
+              onUpdateStatus={updateStatus}
+              onUpdate={update}
+              onOpenFollowUp={modals.setFollowUpApp}
+              onDelete={remove}
+              interviews={interviews}
+              onAddInterview={addInterview}
+              onUpdateInterview={updateInterview}
+            />
+          )}
+
+          {modals.showAdd && (
+            <AddOpportunityModal onClose={() => modals.setShowAdd(false)} onAdd={add} />
+          )}
+
+          {modals.followUpApp && (
+            <FollowUpModal
+              application={modals.followUpApp}
+              onClose={() => modals.setFollowUpApp(null)}
+              onLogFollowUp={async (appId, nextFollowUpDate, note) => {
+                await update(appId, { nextFollowUp: nextFollowUpDate });
+                await addEvent({
+                  application: appId,
+                  eventType: 'recruiter_contacted',
+                  sourcePlatform: 'manual',
+                  rawSubject: 'Follow-Up Anti-Ghosting Terkirim',
+                  evidenceSnippet: note,
+                });
+              }}
+            />
+          )}
+
+          {modals.isNotificationOpen && (
+            <NotificationCenter
+              isOpen={true}
+              onClose={() => modals.setIsNotificationOpen(false)}
+              applications={applications}
+              interviews={interviews}
+              onSelectApplication={(app: Application) => {
+                modals.openDrawer(app);
+                modals.navigateTo('pipeline');
+              }}
+            />
+          )}
+
+          {modals.isAtsResumeOpen && (
+            <AtsResumeFormatterModal
+              isOpen={true}
+              onClose={() => modals.setIsAtsResumeOpen(false)}
+              profile={profile}
+              onSaveCvArtifact={async (payload) => {
+                await saveCvArtifact(payload);
+              }}
+            />
+          )}
 
           {modals.starCoachParams && (() => {
             const matchedApp = applications.find(
@@ -379,44 +514,50 @@ function App() {
             );
           })()}
 
-          <GlobalSearchModal
-            isOpen={modals.isGlobalSearchOpen}
-            onClose={() => modals.setIsGlobalSearchOpen(false)}
-            applications={applications}
-            interviews={interviews}
-            jobLeads={jobLeads}
-            onSelectApplication={(app: Application) => {
-              modals.openDrawer(app);
-              modals.navigateTo('pipeline');
-            }}
-          />
+          {modals.isGlobalSearchOpen && (
+            <GlobalSearchModal
+              isOpen={true}
+              onClose={() => modals.setIsGlobalSearchOpen(false)}
+              applications={applications}
+              interviews={interviews}
+              jobLeads={jobLeads}
+              onSelectApplication={(app: Application) => {
+                modals.openDrawer(app);
+                modals.navigateTo('pipeline');
+              }}
+            />
+          )}
 
-          <OnboardingWizardModal
-            isOpen={modals.isOnboardingOpen}
-            onClose={() => modals.setIsOnboardingOpen(false)}
-            onComplete={(data) => {
-              void saveProfile({
-                targetRoles: data.targetRole ? [data.targetRole] : profile.targetRoles,
-                minSalary: data.expectedSalary,
-                preferredModes: [data.workMode],
-                location: data.targetLocation,
-              });
-              updatePreferences({
-                telegramEnabled: data.telegramBriefing,
-                notifyDailyMorningBriefing: data.telegramBriefing,
-                autoSyncInbox: data.gmailAutoSync,
-              });
-              modals.setIsOnboardingOpen(false);
-              modals.navigateTo('cockpit');
-            }}
-          />
+          {modals.isOnboardingOpen && (
+            <OnboardingWizardModal
+              isOpen={true}
+              onClose={() => modals.setIsOnboardingOpen(false)}
+              onComplete={(data) => {
+                void saveProfile({
+                  targetRoles: data.targetRole ? [data.targetRole] : profile.targetRoles,
+                  minSalary: data.expectedSalary,
+                  preferredModes: [data.workMode],
+                  location: data.targetLocation,
+                });
+                updatePreferences({
+                  telegramEnabled: data.telegramBriefing,
+                  notifyDailyMorningBriefing: data.telegramBriefing,
+                  autoSyncInbox: data.gmailAutoSync,
+                });
+                modals.setIsOnboardingOpen(false);
+                modals.navigateTo('cockpit');
+              }}
+            />
+          )}
+
+          {modals.isShortcutsOpen && (
+            <KeyboardShortcutsModal
+              isOpen={true}
+              onClose={() => modals.setIsShortcutsOpen(false)}
+            />
+          )}
         </Suspense>
       </ErrorBoundary>
-
-      <KeyboardShortcutsModal
-        isOpen={modals.isShortcutsOpen}
-        onClose={() => modals.setIsShortcutsOpen(false)}
-      />
     </>
   );
 }

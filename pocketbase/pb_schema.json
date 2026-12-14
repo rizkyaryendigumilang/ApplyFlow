@@ -199,13 +199,27 @@
         "options": {
           "maxSize": 50000
         }
+      },
+      {
+        "system": false,
+        "id": "users_calendarFeedToken",
+        "name": "calendarFeedToken",
+        "type": "text",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {
+          "min": 0,
+          "max": 255,
+          "pattern": ""
+        }
       }
     ],
     "indexes": [],
     "listRule": "@request.auth.id != \"\" && id = @request.auth.id",
     "viewRule": "@request.auth.id != \"\" && id = @request.auth.id",
     "createRule": "@request.data.role:isset = false || @request.data.role = \"candidate\"",
-    "updateRule": "@request.auth.id != \"\" && id = @request.auth.id && (@request.data.role:isset = false || @request.data.role = role) && (@request.data.lastBriefingAt:isset = false || @request.data.lastBriefingAt = lastBriefingAt) && (@request.data.telegramDeliveryStatus:isset = false || @request.data.telegramDeliveryStatus = telegramDeliveryStatus)",
+    "updateRule": "@request.auth.id != \"\" && id = @request.auth.id && (@request.data.role:isset = false || @request.data.role = role) && (@request.data.lastBriefingAt:isset = false || @request.data.lastBriefingAt = lastBriefingAt) && (@request.data.telegramDeliveryStatus:isset = false || @request.data.telegramDeliveryStatus = telegramDeliveryStatus) && (@request.data.calendarFeedToken:isset = false || @request.data.calendarFeedToken = calendarFeedToken)",
     "deleteRule": "@request.auth.id != \"\" && id = @request.auth.id",
     "options": {
       "allowEmailAuth": true,
@@ -905,6 +919,40 @@
         "unique": false,
         "options": {
           "maxSize": 500000
+        }
+      },
+      {
+        "system": false,
+        "id": "cv_file",
+        "name": "file",
+        "type": "file",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {
+          "maxSelect": 1,
+          "maxSize": 10485760,
+          "mimeTypes": [
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "text/plain",
+            "text/markdown"
+          ],
+          "thumbs": []
+        }
+      },
+      {
+        "system": false,
+        "id": "cv_fileName",
+        "name": "fileName",
+        "type": "text",
+        "required": false,
+        "presentable": false,
+        "unique": false,
+        "options": {
+          "min": 0,
+          "max": 160,
+          "pattern": ""
         }
       }
     ],

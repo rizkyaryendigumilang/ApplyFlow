@@ -86,13 +86,8 @@ export function PipelineWorkspaceView({
   ).length;
   const visibleStatuses = showTerminalColumns ? statuses : statuses.slice(0, 6);
 
-  const handleDropOnColumn = async (e: DragEvent<HTMLDivElement>, nextStatus: Status) => {
-    e.preventDefault();
-    const appId = e.dataTransfer.getData('text/plain') || draggedId;
-    setDraggedId(null);
-    setDragOverStatus(null);
+  const moveCardToStatus = async (appId: string, nextStatus: Status) => {
     if (!appId || !onUpdateStatus) return;
-
     const app = applications.find((item) => item.id === appId);
     if (!app || app.status === nextStatus) return;
 
@@ -108,6 +103,15 @@ export function PipelineWorkspaceView({
     } catch (cause) {
       setMoveError(cause instanceof Error ? cause.message : 'Gagal memperbarui status lamaran.');
     }
+  };
+
+  const handleDropOnColumn = async (e: DragEvent<HTMLDivElement>, nextStatus: Status) => {
+    e.preventDefault();
+    const appId = e.dataTransfer.getData('text/plain') || draggedId;
+    setDraggedId(null);
+    setDragOverStatus(null);
+    if (!appId) return;
+    await moveCardToStatus(appId, nextStatus);
   };
 
   return (
@@ -340,6 +344,13 @@ export function PipelineWorkspaceView({
                           setDraggedId(null);
                           setDragOverStatus(null);
                         }}
+                        onMoveStatus={
+                          onUpdateStatus
+                            ? (nextStatus) => {
+                                void moveCardToStatus(a.id, nextStatus);
+                              }
+                            : undefined
+                        }
                         onClick={() => onSelectApplication(a)}
                       />
                     ))}

@@ -1,6 +1,6 @@
 {
-  "name": "Junction Career CRM",
-  "short_name": "Junction",
+  "name": "ApplyFlow - Career CRM & Funnel OS",
+  "short_name": "ApplyFlow",
   "description": "Private Career CRM & Funnel Analytics Operating System",
   "start_url": "./",
   "scope": "./",
@@ -27,6 +27,18 @@
     }
   ],
   "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "./favicon.svg",
       "sizes": "any",

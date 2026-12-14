@@ -15,6 +15,7 @@ import { useI18n } from '../../lib/i18n';
 import { usePreferences } from '../../hooks/usePreferences';
 import { getActiveUserId } from '../../lib/pocketbase';
 import { readScopedJson, writeScopedJson } from '../../lib/storage-scope';
+import { requestInterviewNotificationPermission } from '../../lib/native-notifications';
 
 export interface NotificationCenterProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export function NotificationCenter({
   const [readItems, setReadItems] = useState<Record<string, boolean>>(() =>
     readScopedJson<Record<string, boolean>>('junction_read_notifications', {}, undefined, getActiveUserId())
   );
+  const [pushPermNote, setPushPermNote] = useState('');
   const { preferences, updatePreferences } = usePreferences();
 
   useEffect(() => {
@@ -453,14 +455,28 @@ export function NotificationCenter({
                   />
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', cursor: 'pointer' }}>
-                  <span>{isId ? 'Notifikasi push di peramban' : 'Browser desktop push alerts'}</span>
+                  <span>{isId ? 'Notifikasi push di peramban / perangkat' : 'Browser & device push alerts'}</span>
                   <input
                     type="checkbox"
                     checked={Boolean(preferences.notifyBrowserPush)}
-                    onChange={(e) => updatePreferences({ notifyBrowserPush: e.target.checked })}
+                    onChange={async (e) => {
+                      const next = e.target.checked;
+                      updatePreferences({ notifyBrowserPush: next });
+                      if (next) {
+                        const perm = await requestInterviewNotificationPermission();
+                        setPushPermNote(perm.message);
+                      } else {
+                        setPushPermNote('');
+                      }
+                    }}
                     style={{ accentColor: 'var(--accent-emerald)' }}
                   />
                 </label>
+                {pushPermNote && (
+                  <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)' }}>
+                    {pushPermNote}
+                  </p>
+                )}
               </div>
             </div>
 

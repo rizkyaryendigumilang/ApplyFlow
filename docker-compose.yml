@@ -19,6 +19,9 @@ services:
       - PUBLIC_PB_URL=${PUBLIC_PB_URL:-}
       - GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID:-}
       - GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      - LLM_API_URL=${LLM_API_URL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-}
     volumes:
       - pb_data:/pb/pb_data
       - pb_backups:/pb/pb_data/backups

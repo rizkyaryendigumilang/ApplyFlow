@@ -1,7 +1,19 @@
 import React from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import type { Application } from '../../lib/pb-types';
+import type { Application, Status } from '../../lib/pb-types';
+import { validateStatusTransition } from '../../hooks/application-helpers';
 import { salary, daysSince } from '../../lib/utils';
+
+const CARD_STATUS_OPTIONS: Status[] = [
+  'Wishlist',
+  'Applied',
+  'Viewed',
+  'Screening',
+  'Interview',
+  'Offer',
+  'Rejected',
+  'Ghosted',
+];
 
 export interface ApplicationCardProps {
   application: Application;
@@ -9,6 +21,7 @@ export interface ApplicationCardProps {
   draggable?: boolean;
   onDragStart?: (e: React.DragEvent<HTMLElement>) => void;
   onDragEnd?: () => void;
+  onMoveStatus?: (nextStatus: Status) => void;
 }
 
 export const ApplicationCard: React.FC<ApplicationCardProps> = ({
@@ -17,6 +30,7 @@ export const ApplicationCard: React.FC<ApplicationCardProps> = ({
   draggable = false,
   onDragStart,
   onDragEnd,
+  onMoveStatus,
 }) => {
   const formattedSalary = salary(a);
 
@@ -83,14 +97,40 @@ export const ApplicationCard: React.FC<ApplicationCardProps> = ({
         )}
       </div>
 
-      {/* Card Footer: Salary + Time elapsed */}
-      <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-white/[0.06] text-[11px]">
-        <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">
+      {/* Card Footer: Salary + Touch/Keyboard Quick-Move + Time elapsed */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-100 dark:border-white/[0.06] text-[11px]">
+        <span className="font-mono font-semibold text-zinc-800 dark:text-zinc-200 truncate">
           {formattedSalary}
         </span>
-        <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-mono">
-          {daysSince(a.sentAt)}d lalu
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onMoveStatus && (
+            <select
+              aria-label={`Pindah tahap ${a.company} ${a.position}`}
+              value={a.status}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onChange={(e) => {
+                e.stopPropagation();
+                const next = e.target.value as Status;
+                if (next !== a.status) onMoveStatus(next);
+              }}
+              className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 cursor-pointer"
+              title="Pindah tahap lamaran (ramah layar sentuh & keyboard)"
+            >
+              {CARD_STATUS_OPTIONS.map((opt) => {
+                const blocked = opt !== a.status && Boolean(validateStatusTransition(a.status, opt));
+                return (
+                  <option key={opt} value={opt} disabled={blocked}>
+                    {opt}
+                  </option>
+                );
+              })}
+            </select>
+          )}
+          <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-mono">
+            {daysSince(a.sentAt)}d lalu
+          </span>
+        </div>
       </div>
     </article>
   );

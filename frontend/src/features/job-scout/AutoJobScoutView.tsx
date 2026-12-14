@@ -27,6 +27,8 @@ import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { useJobPlatforms } from '../../hooks/useJobPlatforms';
 import { useScrapedJobs } from '../../hooks/useScrapedJobs';
 import { DirectJobScraperPanel } from './DirectJobScraperPanel';
+import { fetchLiveScoutFeeds } from '../../lib/ai-server-assist';
+import { isOfflineMode } from '../../lib/pocketbase';
 import { idr, sanitizeUrl } from '../../lib/utils';
 import type { ApplicationDraft } from '../../lib/pb-types';
 import {
@@ -107,6 +109,13 @@ export function AutoJobScoutView({
   const [savingVacancyId, setSavingVacancyId] = useState<string | null>(null);
   const [notification, setNotification] = useState<string | null>(null);
 
+  // Live RSS/JSON Job Feed State
+  const [liveFeedVacancies, setLiveFeedVacancies] = useState<ScoutVacancy[]>([]);
+  const [selectedFeedPreset, setSelectedFeedPreset] = useState<'remotive' | 'arbeitnow' | 'custom'>('remotive');
+  const [customFeedUrlInput, setCustomFeedUrlInput] = useState('');
+  const [isFetchingFeeds, setIsFetchingFeeds] = useState(false);
+  const [feedFetchError, setFeedFetchError] = useState<string | null>(null);
+
   // Active query to run
   const activeQuery = customQuery.trim() || selectedRole || profile.targetRoles?.[0] || '';
 
@@ -157,9 +166,51 @@ export function AutoJobScoutView({
   }, [activeQuery, selectedLocation, selectedMode, selectedPlatform]);
 
   // Filter vacancies from user's real saved/scraped job links
+  const handleFetchLiveFeeds = async () => {
+    setIsFetchingFeeds(true);
+    setFeedFetchError(null);
+    try {
+      const res = await fetchLiveScoutFeeds({
+        presetIds: selectedFeedPreset === 'custom' ? [] : [selectedFeedPreset],
+        customFeedUrl: selectedFeedPreset === 'custom' ? customFeedUrlInput.trim() : '',
+        query: activeQuery,
+        limit: 18,
+      });
+      const mapped: ScoutVacancy[] = (res.vacancies || []).map((v) => ({
+        id: v.id,
+        title: v.title,
+        company: v.company,
+        location: v.location || selectedLocation,
+        workMode: v.workMode || 'Remote',
+        salaryMin: 0,
+        salaryMax: 0,
+        platform: (['Jobstreet', 'LinkedIn', 'Glints', 'Kalibrr', 'Indeed', 'Dealls', 'Greenhouse', 'Lever', 'Workday'].includes(v.platform)
+          ? v.platform
+          : 'Other') as JobPlatform,
+        url: v.url,
+        skills: v.skills || [],
+        description: `[${v.platform}] ${v.description}`,
+        postedDate: v.postedDate || new Date().toISOString().slice(0, 10),
+        sourceType: 'user_clipped',
+      }));
+      setLiveFeedVacancies(mapped);
+      if (mapped.length === 0 && res.errors && res.errors.length > 0) {
+        setFeedFetchError(res.errors.map((e) => `${e.source}: ${e.message}`).join(' · '));
+      } else {
+        setNotification(`Memuat ${mapped.length} lowongan langsung dari feed ${selectedFeedPreset}.`);
+        setTimeout(() => setNotification(null), 4000);
+      }
+    } catch (err) {
+      setFeedFetchError(err instanceof Error ? err.message : 'Gagal mengambil feed lowongan.');
+    } finally {
+      setIsFetchingFeeds(false);
+    }
+  };
+
+  // Evaluate curated + clipped + live-fetched vacancies with Fit Scoring Engine
   const filteredVacancies = useMemo(() => {
     const modeFallback = selectedMode === 'All' ? 'Hybrid' : selectedMode;
-    const realVacancies: ScoutVacancy[] = scrapedJobs.map((job) => ({
+    const savedVacancies: ScoutVacancy[] = scrapedJobs.map((job) => ({
       id: job.id,
       title: job.title,
       company: job.company,
@@ -174,6 +225,12 @@ export function AutoJobScoutView({
       postedDate: job.createdAt ? job.createdAt.slice(0, 10) : 'Baru disimpan',
       sourceType: 'user_clipped',
     }));
+
+    const seenUrls = new Set(savedVacancies.map((v) => v.url));
+    const realVacancies: ScoutVacancy[] = [
+      ...savedVacancies,
+      ...liveFeedVacancies.filter((v) => !seenUrls.has(v.url)),
+    ];
 
     return realVacancies
       .filter((v) => {
@@ -192,7 +249,7 @@ export function AutoJobScoutView({
       })
       .map((v) => ({ ...v, fit: calculateScoutFitScore(v, profile) }))
       .sort((a, b) => b.fit.score - a.fit.score);
-  }, [scrapedJobs, selectedPlatform, selectedMode, selectedLocation, customQuery, profile]);
+  }, [scrapedJobs, liveFeedVacancies, selectedPlatform, selectedMode, selectedLocation, customQuery, profile]);
 
   // Handle 1-click pipeline save
   const handleSaveToPipeline = async (v: ScoutVacancy) => {
@@ -768,6 +825,61 @@ export function AutoJobScoutView({
       </div>
 
       {/* Quick Paste URL Bar */}
+      <div className="rounded-2xl border border-zinc-200/80 bg-white dark:bg-zinc-900/70 p-4 dark:border-zinc-800 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              Feed Lowongan Langsung (RSS / Public Tech Job API)
+            </h3>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              Tarik lowongan publik terbaru langsung dari Remotive, Arbeitnow, atau URL RSS HTTPS kustom melalui proxy server aman.
+            </p>
+          </div>
+          {!isOfflineMode() && (
+            <button
+              type="button"
+              disabled={isFetchingFeeds}
+              onClick={() => void handleFetchLiveFeeds()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 text-white px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+            >
+              <Globe size={13} />
+              <span>{isFetchingFeeds ? 'Mengambil Feed...' : 'Ambil Feed Sekarang'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedFeedPreset}
+            onChange={(e) => setSelectedFeedPreset(e.target.value as 'remotive' | 'arbeitnow' | 'custom')}
+            className="px-2.5 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200"
+          >
+            <option value="remotive">Remotive Remote Tech Feed</option>
+            <option value="arbeitnow">Arbeitnow Tech Job Board</option>
+            <option value="custom">Custom Public RSS / Atom / JSON Feed (HTTPS)</option>
+          </select>
+
+          {selectedFeedPreset === 'custom' && (
+            <input
+              type="url"
+              value={customFeedUrlInput}
+              onChange={(e) => setCustomFeedUrlInput(e.target.value)}
+              placeholder="https://weworkremotely.com/remote-jobs.rss"
+              className="flex-1 min-w-[220px] px-3 py-1.5 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 font-mono"
+            />
+          )}
+
+          {isOfflineMode() && (
+            <span className="text-[11px] text-amber-700 dark:text-amber-400">
+              Login Cloud untuk mengambil feed server-side (hindari CORS & SSRF).
+            </span>
+          )}
+        </div>
+        {feedFetchError && (
+          <p className="text-xs text-rose-600 dark:text-rose-400 font-medium">{feedFetchError}</p>
+        )}
+      </div>
+
       <form onSubmit={handleQuickPaste} className="rounded-2xl border border-zinc-200/80 bg-zinc-50/70 backdrop-blur-md p-4 dark:border-zinc-800 dark:bg-zinc-900/50">
         <div className="flex items-center justify-between mb-1.5">
           <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">

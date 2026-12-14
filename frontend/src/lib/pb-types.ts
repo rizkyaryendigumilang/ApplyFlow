@@ -91,6 +91,8 @@ export type CVArtifact = {
   applications: number;
   responses: number;
   offers: number;
+  file?: string;
+  fileName?: string;
   content?: unknown;
   targetRole?: string;
   isMaster?: boolean;

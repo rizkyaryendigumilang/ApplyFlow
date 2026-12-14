@@ -26,6 +26,8 @@ import { yieldToMain } from '../../lib/ai-agent-studio';
 import { inspectAndSanitizeAiInput } from '../../lib/sanitize-ai-input';
 import { parseJobUrlHeuristics } from '../../lib/job-scout-engine';
 import { sanitizeUrl } from '../../lib/utils';
+import { runAiServerAssist } from '../../lib/ai-server-assist';
+import { isOfflineMode } from '../../lib/pocketbase';
 import { CandidateProfileModal } from './CandidateProfileModal';
 import { AtsResumeFormatterModal } from '../resume-formatter/AtsResumeFormatterModal';
 import { WebClipperModal } from './WebClipperModal';
@@ -87,6 +89,13 @@ export function JobHunterView({
   // Evaluation Result State
   const [currentLead, setCurrentLead] = useState<Omit<JobLead, 'id'> | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [aiServerNote, setAiServerNote] = useState<{
+    provider: string;
+    model: string;
+    summary: string;
+    recommendations: string[];
+  } | null>(null);
+  const [isAiAssisting, setIsAiAssisting] = useState(false);
 
   // Synchronize when initialData is passed from Auto Job Scout or Cockpit
   useEffect(() => {
@@ -134,6 +143,39 @@ export function JobHunterView({
     const heuristics = parseJobUrlHeuristics(urlVal);
     if (heuristics.isValid && heuristics.suggestedTitle && !jobTitle) {
       setJobTitle(heuristics.suggestedTitle);
+    }
+  };
+
+  const handleServerAiAssist = async () => {
+    const inspected = inspectAndSanitizeAiInput(rawJd);
+    if (!inspected.clean) {
+      setStatusMessage('Masukkan teks JD terlebih dahulu sebelum menjalankan Analisis Server.');
+      return;
+    }
+    setIsAiAssisting(true);
+    setAiServerNote(null);
+    try {
+      const res = await runAiServerAssist<{
+        score?: number;
+        summary?: string;
+        recommendations?: string[];
+      }>('analyze_job', {
+        title: jobTitle || currentLead?.title || 'Posisi Target',
+        company: company || currentLead?.company || 'Perusahaan Target',
+        rawJd: inspected.clean,
+      });
+      setAiServerNote({
+        provider: res.provider,
+        model: res.model,
+        summary: res.result?.summary || 'Analisis selesai.',
+        recommendations: Array.isArray(res.result?.recommendations) ? res.result.recommendations : [],
+      });
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error ? err.message : 'Gagal menjalankan analisis AI Server.'
+      );
+    } finally {
+      setIsAiAssisting(false);
     }
   };
 
@@ -469,14 +511,28 @@ export function JobHunterView({
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={isEvaluating}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-900 text-xs font-semibold shadow-2xs active:scale-[0.975] transition-all"
-              >
-                <Sparkles size={15} />
-                <span>{isEvaluating ? 'Mengevaluasi Kriteria...' : 'Jalankan Evaluasi Kualifikasi'}</span>
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={isEvaluating}
+                  className="flex-1 min-w-[200px] flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:hover:bg-zinc-100 dark:text-zinc-900 text-xs font-semibold shadow-2xs active:scale-[0.975] transition-all"
+                >
+                  <Sparkles size={15} />
+                  <span>{isEvaluating ? 'Mengevaluasi Kriteria...' : 'Jalankan Evaluasi Kualifikasi'}</span>
+                </button>
+                {!isOfflineMode() && (
+                  <button
+                    type="button"
+                    disabled={isAiAssisting || !rawJd.trim()}
+                    onClick={() => void handleServerAiAssist()}
+                    className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-xs font-semibold disabled:opacity-50"
+                    title="Gunakan server LLM jika LLM_API_KEY aktif (atau fallback aturan server)"
+                  >
+                    <Sparkles size={13} className="text-amber-500" />
+                    <span>{isAiAssisting ? 'Memproses...' : 'Deep AI Server'}</span>
+                  </button>
+                )}
+              </div>
             </form>
           </div>
 
@@ -590,6 +646,26 @@ export function JobHunterView({
                     <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed text-[11px]">
                       {currentLead.evaluation.suggestedAngle}
                     </p>
+                  </div>
+                )}
+
+                {aiServerNote && (
+                  <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/70 text-xs space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-amber-900 dark:text-amber-200">
+                        Analisis Server ({aiServerNote.provider === 'llm' ? `LLM: ${aiServerNote.model}` : 'Engine Deterministik Server'})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                      {aiServerNote.summary}
+                    </p>
+                    {aiServerNote.recommendations.length > 0 && (
+                      <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-amber-900/80 dark:text-amber-200/80">
+                        {aiServerNote.recommendations.map((r, i) => (
+                          <li key={i}>{r}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 )}
 

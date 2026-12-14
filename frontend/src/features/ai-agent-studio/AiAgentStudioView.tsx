@@ -21,6 +21,8 @@ import type { Application, ApplicationDraft } from '../../lib/pb-types';
 import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { useCVArtifacts } from '../../hooks/useCVArtifacts';
 import { inspectAndSanitizeAiInput } from '../../lib/sanitize-ai-input';
+import { runAiServerAssist } from '../../lib/ai-server-assist';
+import { isOfflineMode } from '../../lib/pocketbase';
 import {
   parseBulkJobSections,
   rankJobBatchAsync,
@@ -90,6 +92,7 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
   const [copiedStarId, setCopiedStarId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [sanitizationNotice, setSanitizationNotice] = useState<string | null>(null);
+  const [aiEnhanceInfo, setAiEnhanceInfo] = useState<string | null>(null);
 
   // Step 1: Run Async Batch Ranker with Prompt Injection Sanitization
   const handleRunBatchRank = async () => {
@@ -153,6 +156,40 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
       const questions = await generateStarInterviewPrepAsync(selectedJob.input, selectedJob, profile);
       setStarQuestions(questions);
       setActiveStep(4);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleServerRefineDraft = async () => {
+    if (!selectedJob || isProcessing) return;
+    setIsProcessing(true);
+    setAiEnhanceInfo(null);
+    try {
+      const res = await runAiServerAssist<{ subject?: string; draft?: string }>(
+        'draft_cover_letter',
+        {
+          title: selectedJob.input.title,
+          company: selectedJob.input.company,
+          rawJd: selectedJob.input.rawJd,
+        }
+      );
+      if (res.result?.draft) {
+        setActiveLetter(
+          res.result.subject
+            ? `Subjek: ${res.result.subject}\n\n${res.result.draft}`
+            : res.result.draft
+        );
+      }
+      setAiEnhanceInfo(
+        res.provider === 'llm'
+          ? `Disempurnakan via LLM Server (${res.model})`
+          : 'Memakai Engine Deterministik Server (LLM_API_KEY belum diset)'
+      );
+    } catch (err) {
+      setAiEnhanceInfo(
+        err instanceof Error ? err.message : 'Gagal menghubungi endpoint AI Server.'
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -498,6 +535,17 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
                     {isCopied ? 'Tersalin' : 'Salin Draf'}
                   </button>
 
+                  {!isOfflineMode() && (
+                    <button
+                      type="button"
+                      className="secondary compact-btn"
+                      disabled={isProcessing}
+                      onClick={() => void handleServerRefineDraft()}
+                    >
+                      <Sparkles size={13} /> {isProcessing ? 'Memproses...' : 'Sempurnakan AI Server'}
+                    </button>
+                  )}
+
                   <button
                     className="primary compact-btn"
                     onClick={handlePromoteToPipeline}
@@ -505,6 +553,10 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
                     <Send size={13} /> Promosikan ke CRM Pipeline
                   </button>
                 </div>
+
+                {aiEnhanceInfo && (
+                  <p className="status-msg" style={{ marginTop: 8 }}>{aiEnhanceInfo}</p>
+                )}
 
                 {promoteStatus && (
                   <p className="status-msg" style={{ marginTop: 10 }}>{promoteStatus}</p>

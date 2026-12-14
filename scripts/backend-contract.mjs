@@ -534,6 +534,53 @@ const appWithContractAudit = await request(`/api/collections/applications/record
 assert.equal(appWithContractAudit.response.status, 200, 'app patch with contractInspection failed');
 assert.equal(appWithContractAudit.body.contractInspection.verdict, 'Requires Clarification');
 
+// 11. Calendar ICS token & live feed, AI assist, capabilities, and RSS Scout SSRF guard
+const capabilitiesRes = await request('/api/junction/auth/capabilities');
+assert.equal(capabilitiesRes.response.status, 200);
+assert.equal(typeof capabilitiesRes.body.llmEnabled, 'boolean');
+
+const calTokenTamper = await request(`/api/collections/users/records/${userA.record.id}`, {
+  method: 'PATCH',
+  token: userA.token,
+  body: { calendarFeedToken: 'forged-client-token' },
+});
+assert.ok([400, 403, 404].includes(calTokenTamper.response.status), 'user must not tamper calendarFeedToken directly');
+
+const calTokenRes = await request('/api/junction/calendar/token', {
+  method: 'POST',
+  token: userA.token,
+  body: { action: 'get' },
+});
+assert.equal(calTokenRes.response.status, 200, 'calendar token generation failed');
+assert.equal(calTokenRes.body.configured, true);
+assert.ok(calTokenRes.body.token && calTokenRes.body.token.length >= 16);
+
+const badFeedRes = await fetch(`${baseUrl.replace(/\/$/, '')}/api/junction/calendar/feed.ics?uid=${encodeURIComponent(userA.record.id)}&token=wrongtoken12345678`);
+assert.equal(badFeedRes.status, 401, 'feed.ics must reject invalid token');
+
+const goodFeedRes = await fetch(`${baseUrl.replace(/\/$/, '')}/api/junction/calendar/feed.ics?uid=${encodeURIComponent(userA.record.id)}&token=${encodeURIComponent(calTokenRes.body.token)}`);
+assert.equal(goodFeedRes.status, 200, 'feed.ics must return 200 for valid token');
+assert.match(goodFeedRes.headers.get('content-type') || '', /text\/calendar/i);
+const goodFeedText = await goodFeedRes.text();
+assert.match(goodFeedText, /BEGIN:VCALENDAR/);
+assert.match(goodFeedText, /ApplyFlow Interviews/);
+
+const aiAssistRes = await request('/api/junction/ai/assist', {
+  method: 'POST',
+  token: userA.token,
+  body: { task: 'analyze_job', input: { title: 'Backend Engineer', company: 'Nusantara Tech', rawJd: 'Experience with Go, Docker, and PostgreSQL microservices.' } },
+});
+assert.equal(aiAssistRes.response.status, 200);
+assert.ok(['llm', 'deterministic-fallback'].includes(aiAssistRes.body.provider));
+assert.ok(typeof aiAssistRes.body.result?.score === 'number');
+
+const ssrfBlocked = await request('/api/junction/scout/fetch-feeds', {
+  method: 'POST',
+  token: userA.token,
+  body: { customFeedUrl: 'http://127.0.0.1:8090/api/health' },
+});
+assert.equal(ssrfBlocked.response.status, 400, 'scout/fetch-feeds must reject loopback/non-HTTPS custom URLs');
+
 // Clean up contactA
 await request(`/api/collections/professional_contacts/records/${contactA.body.id}`, {
   method: 'DELETE',

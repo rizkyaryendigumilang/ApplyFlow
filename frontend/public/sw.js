@@ -1,9 +1,10 @@
-const CACHE_NAME = 'applyflow-pwa-v6';
+const CACHE_NAME = 'applyflow-pwa-v7';
 const STATIC_ASSETS = [
   './',
-  '../index.html',
+  './index.html',
   './manifest.json',
   './favicon.svg',
+  './icon-192.png',
 ];
 
 function getScopeIndexUrl() {

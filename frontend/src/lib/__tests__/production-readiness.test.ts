@@ -129,5 +129,27 @@ describe('Production Readiness Hardening Suite', () => {
     const fePkg = JSON.parse(read('frontend/package.json')) as { dependencies?: Record<string, string> };
     assert.ok(fePkg.dependencies?.['@capacitor/app']);
     assert.ok(fePkg.dependencies?.['@capacitor/browser']);
+    assert.ok(fePkg.dependencies?.['@capacitor/local-notifications']);
+  });
+
+  it('ships WebCal live feed, server AI assist fallback, RSS scout, and PNG PWA icons', () => {
+    const hooks = read('pocketbase/pb_hooks/main.pb.js');
+    assert.ok(hooks.includes('/api/junction/calendar/token'));
+    assert.ok(hooks.includes('/api/junction/calendar/feed.ics'));
+    assert.ok(hooks.includes('/api/junction/ai/assist'));
+    assert.ok(hooks.includes('/api/junction/scout/fetch-feeds'));
+
+    const compose = read('docker-compose.yml');
+    const envExample = read('.env.example');
+    assert.ok(compose.includes('LLM_API_KEY'));
+    assert.ok(envExample.includes('LLM_API_KEY'));
+
+    assert.ok(fs.existsSync(path.join(rootDir, 'frontend/public/icon-192.png')));
+    assert.ok(fs.existsSync(path.join(rootDir, 'frontend/public/icon-512.png')));
+    const manifest = JSON.parse(read('frontend/public/manifest.json')) as {
+      icons?: Array<{ src: string }>;
+    };
+    assert.ok(manifest.icons?.some((i) => i.src.includes('icon-192.png')));
+    assert.ok(manifest.icons?.some((i) => i.src.includes('icon-512.png')));
   });
 });

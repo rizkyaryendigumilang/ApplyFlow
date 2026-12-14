@@ -18,6 +18,7 @@ import {
 import { clearSession, pb } from '../../lib/pocketbase';
 import type { Application, CVArtifact, Interview } from '../../lib/pb-types';
 import { useCandidateProfile } from '../../hooks/useCandidateProfile';
+import { useCVArtifacts } from '../../hooks/useCVArtifacts';
 import { usePreferences } from '../../hooks/usePreferences';
 import { useOffers } from '../../hooks/useOffers';
 import { useJobLeads } from '../../hooks/useJobLeads';
@@ -68,6 +69,7 @@ export function SettingsView({
   const [showAtsResumeModal, setShowAtsResumeModal] = useState(false);
 
   const { profile, saveProfile } = useCandidateProfile();
+  const { saveCvArtifact, uploadCvFile, deleteCvArtifact, getCvFileUrl } = useCVArtifacts();
   const { preferences, updatePreferences, resetPreferences, savedStatus } = usePreferences();
   const { offers } = useOffers();
   const { leads } = useJobLeads();
@@ -215,6 +217,11 @@ export function SettingsView({
                 accountEmail={accountEmail}
                 userInitials={userInitials}
                 onOpenAtsResume={() => setShowAtsResumeModal(true)}
+                cvs={cvs}
+                onUploadCvFile={uploadCvFile}
+                onSaveCvArtifact={saveCvArtifact}
+                onDeleteCvArtifact={deleteCvArtifact}
+                getCvFileUrl={getCvFileUrl}
               />
             )}
 
@@ -274,6 +281,9 @@ export function SettingsView({
           isOpen={showAtsResumeModal}
           onClose={() => setShowAtsResumeModal(false)}
           profile={profile}
+          onSaveCvArtifact={async (payload) => {
+            await saveCvArtifact(payload);
+          }}
         />
       )}
     </div>
