@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, Target, Save } from 'lucide-react';
 import type { CandidateProfile } from '../../lib/pb-types';
 import { idr } from '../../lib/utils';
@@ -10,8 +10,12 @@ interface CandidateProfileModalProps {
   onSave: (updated: Partial<CandidateProfile>) => Promise<unknown>;
 }
 
-export function CandidateProfileModal({
-  isOpen,
+export function CandidateProfileModal(props: CandidateProfileModalProps) {
+  if (!props.isOpen) return null;
+  return <CandidateProfileModalContent {...props} />;
+}
+
+function CandidateProfileModalContent({
   onClose,
   profile,
   onSave,
@@ -45,8 +49,36 @@ export function CandidateProfileModal({
   const [dealbreakers, setDealbreakers] = useState(profile.dealbreakers.join('\n'));
   const [experienceSummary, setExperienceSummary] = useState(profile.experienceSummary || '');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    setFullName(profile.fullName || '');
+    setHeadline(profile.headline || '');
+    setPhone(profile.phone || '');
+    setLocation(profile.location || '');
+    setLinkedinUrl(profile.linkedinUrl || '');
+    setGithubUrl(profile.githubUrl || '');
+    setTargetRoles(profile.targetRoles.join(', '));
+    setSkills(profile.skills.join(', '));
+    setCertifications(
+      Array.isArray(profile.certifications)
+        ? profile.certifications.join(', ')
+        : typeof profile.certifications === 'string'
+        ? profile.certifications
+        : ''
+    );
+    setLanguages(
+      Array.isArray(profile.languages)
+        ? profile.languages.join(', ')
+        : typeof profile.languages === 'string'
+        ? profile.languages
+        : ''
+    );
+    setMinSalary(profile.minSalary || 0);
+    setPreferredModes(profile.preferredModes);
+    setDealbreakers(profile.dealbreakers.join('\n'));
+    setExperienceSummary(profile.experienceSummary || '');
+  }, [profile]);
 
   const handleToggleMode = (mode: string) => {
     if (preferredModes.includes(mode)) {
@@ -59,6 +91,7 @@ export function CandidateProfileModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setSaveError(null);
     try {
       await onSave({
         fullName,
@@ -93,7 +126,7 @@ export function CandidateProfileModal({
       });
       onClose();
     } catch (err) {
-      console.error(err);
+      setSaveError(err instanceof Error ? err.message : 'Gagal menyimpan profil kandidat.');
     } finally {
       setSaving(false);
     }
@@ -333,6 +366,12 @@ export function CandidateProfileModal({
               style={{ width: '100%', padding: '10px 12px', border: '1px solid #e4e4e7', background: '#fff', fontSize: '12px' }}
             />
           </div>
+
+          {saveError && (
+            <div style={{ padding: '10px 12px', borderRadius: '6px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '12px' }}>
+              {saveError}
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px', paddingTop: '14px', borderTop: '1px solid #dedfd8' }}>
             <button type="button" className="secondary compact-btn" onClick={onClose}>

@@ -12,6 +12,7 @@ import {
 import type { Application, Interview } from '../../lib/pb-types';
 import { daysSince } from '../../lib/utils';
 import { useI18n } from '../../lib/i18n';
+import { usePreferences } from '../../hooks/usePreferences';
 import { getActiveUserId } from '../../lib/pocketbase';
 import { readScopedJson, writeScopedJson } from '../../lib/storage-scope';
 
@@ -36,14 +37,7 @@ export function NotificationCenter({
   const [readItems, setReadItems] = useState<Record<string, boolean>>(() =>
     readScopedJson<Record<string, boolean>>('junction_read_notifications', {}, undefined, getActiveUserId())
   );
-
-  const [channels, setChannels] = useState({
-    emailAlerts: true,
-    telegramBot: true,
-    browserPush: false,
-    ghostingWarningDays: 14,
-    interviewReminderHours: 24,
-  });
+  const { preferences, updatePreferences } = usePreferences();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -57,11 +51,12 @@ export function NotificationCenter({
   if (!isOpen) return null;
 
   // 1. Ghosting alerts: applications applied > 14 days ago without response
+  const ghostingDays = Math.max(3, preferences.ghostingThresholdDays || 14);
   const ghostingAlerts = applications
     .filter(
       (a) =>
         ['Applied', 'Viewed'].includes(a.status) &&
-        daysSince(a.sentAt) >= channels.ghostingWarningDays
+        daysSince(a.sentAt) >= ghostingDays
     )
     .map((a) => {
       const days = daysSince(a.sentAt);
@@ -443,8 +438,8 @@ export function NotificationCenter({
                   <span>{isId ? 'Notifikasi email untuk undangan wawancara' : 'Email notifications for interview invites'}</span>
                   <input
                     type="checkbox"
-                    checked={channels.emailAlerts}
-                    onChange={(e) => setChannels({ ...channels, emailAlerts: e.target.checked })}
+                    checked={Boolean(preferences.notifyOnEmailAlerts)}
+                    onChange={(e) => updatePreferences({ notifyOnEmailAlerts: e.target.checked })}
                     style={{ accentColor: 'var(--accent-emerald)' }}
                   />
                 </label>
@@ -452,8 +447,8 @@ export function NotificationCenter({
                   <span>{isId ? 'Pemberitahuan instan via bot Telegram' : 'Telegram bot instant alerts'}</span>
                   <input
                     type="checkbox"
-                    checked={channels.telegramBot}
-                    onChange={(e) => setChannels({ ...channels, telegramBot: e.target.checked })}
+                    checked={Boolean(preferences.notifyOnInterview)}
+                    onChange={(e) => updatePreferences({ notifyOnInterview: e.target.checked })}
                     style={{ accentColor: 'var(--accent-emerald)' }}
                   />
                 </label>
@@ -461,8 +456,8 @@ export function NotificationCenter({
                   <span>{isId ? 'Notifikasi push di peramban' : 'Browser desktop push alerts'}</span>
                   <input
                     type="checkbox"
-                    checked={channels.browserPush}
-                    onChange={(e) => setChannels({ ...channels, browserPush: e.target.checked })}
+                    checked={Boolean(preferences.notifyBrowserPush)}
+                    onChange={(e) => updatePreferences({ notifyBrowserPush: e.target.checked })}
                     style={{ accentColor: 'var(--accent-emerald)' }}
                   />
                 </label>
@@ -479,8 +474,8 @@ export function NotificationCenter({
                     {isId ? 'Batas Hari Tanpa Kabar (hari sebelum diingatkan)' : 'No-Response Warning Threshold (days without response)'}
                   </label>
                   <select
-                    value={channels.ghostingWarningDays}
-                    onChange={(e) => setChannels({ ...channels, ghostingWarningDays: Number(e.target.value) })}
+                    value={preferences.ghostingThresholdDays || 14}
+                    onChange={(e) => updatePreferences({ ghostingThresholdDays: Number(e.target.value) })}
                     style={{ width: '100%', padding: '8px', border: '1px solid var(--border-card)', borderRadius: '8px', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '12px' }}
                   >
                     <option value={7}>{isId ? '7 hari (Lebih Awal)' : '7 days (Aggressive)'}</option>
@@ -494,8 +489,8 @@ export function NotificationCenter({
                     {isId ? 'Pengingat Sebelum Wawancara' : 'Interview Pre-alarm'}
                   </label>
                   <select
-                    value={channels.interviewReminderHours}
-                    onChange={(e) => setChannels({ ...channels, interviewReminderHours: Number(e.target.value) })}
+                    value={preferences.interviewReminderHours || 24}
+                    onChange={(e) => updatePreferences({ interviewReminderHours: Number(e.target.value) })}
                     style={{ width: '100%', padding: '8px', border: '1px solid var(--border-card)', borderRadius: '8px', background: 'var(--bg-surface)', color: 'var(--text-main)', fontSize: '12px' }}
                   >
                     <option value={12}>{isId ? '12 jam sebelumnya' : '12 hours before'}</option>

@@ -1,5 +1,5 @@
 import PocketBase, { BaseAuthStore, type AuthModel } from 'pocketbase';
-import { seedApplications, seedCVs, seedInterviews } from './seed-data.ts';
+import type { Application, CVArtifact, Interview } from './pb-types.ts';
 import { clearUserAndLegacyCache, normalizeScopeId } from './storage-scope.ts';
 
 export const AUTH_LOCAL_KEY = 'applyflow_pb_auth_local';
@@ -170,10 +170,14 @@ export const pb = new PocketBase(pbBaseUrl, applyFlowAuthStore);
 export const isOfflineMode = () => !pb.authStore.isValid;
 export const getActiveUserId = () => (pb.authStore.isValid ? pb.authStore.model?.id || null : null);
 export const getActiveScopeId = () => normalizeScopeId(getActiveUserId());
-export const offline = {
-  applications: [...seedApplications],
-  interviews: [...seedInterviews],
-  cvs: [...seedCVs],
+export const offline: {
+  applications: Application[];
+  interviews: Interview[];
+  cvs: CVArtifact[];
+} = {
+  applications: [],
+  interviews: [],
+  cvs: [],
 };
 
 export const setSessionPersistence = (remember: boolean) => {

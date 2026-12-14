@@ -8,7 +8,10 @@ import {
   MessageSquare,
   CheckCircle2,
   Send,
+  AlertCircle,
+  Mail,
 } from 'lucide-react';
+import { pb } from '../../lib/pocketbase';
 
 interface FaqItem {
   id: string;
@@ -56,7 +59,13 @@ export function HelpSupportView() {
   // Support ticket form state
   const [ticketSubject, setTicketSubject] = useState('');
   const [ticketMessage, setTicketMessage] = useState('');
-  const [ticketSubmitted, setTicketSubmitted] = useState(false);
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
+  const [ticketError, setTicketError] = useState('');
+  const [ticketReceipt, setTicketReceipt] = useState<{
+    ticketId: string;
+    deliveredVia: 'smtp' | 'logged' | 'offline';
+    supportEmail?: string;
+  } | null>(null);
 
   const filteredFaqs = FAQS.filter((faq) => {
     const matchesCat = activeCategory === 'all' || faq.category === activeCategory;
@@ -67,12 +76,44 @@ export function HelpSupportView() {
     return matchesCat && matchesQuery;
   });
 
-  const handleSendTicket = (e: React.FormEvent) => {
+  const handleSendTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ticketSubject || !ticketMessage) return;
-    setTicketSubmitted(true);
-    setTicketSubject('');
-    setTicketMessage('');
+    const subject = ticketSubject.trim();
+    const message = ticketMessage.trim();
+    if (subject.length < 3 || message.length < 10) {
+      setTicketError('Subjek minimal 3 karakter dan rincian pertanyaan minimal 10 karakter.');
+      return;
+    }
+
+    setTicketError('');
+    if (!pb.authStore.isValid) {
+      setTicketReceipt({
+        ticketId: 'OFFLINE',
+        deliveredVia: 'offline',
+      });
+      return;
+    }
+
+    setTicketSubmitting(true);
+    try {
+      const res = (await pb.send('/api/junction/support', {
+        method: 'POST',
+        body: { subject, message },
+      })) as { ticketId?: string; deliveredVia?: 'smtp' | 'logged'; supportEmail?: string };
+      setTicketReceipt({
+        ticketId: res?.ticketId || 'TERKIRIM',
+        deliveredVia: res?.deliveredVia || 'logged',
+        supportEmail: res?.supportEmail,
+      });
+      setTicketSubject('');
+      setTicketMessage('');
+    } catch (cause) {
+      setTicketError(
+        cause instanceof Error ? cause.message : 'Gagal mengirim tiket dukungan ke server.'
+      );
+    } finally {
+      setTicketSubmitting(false);
+    }
   };
 
   return (
@@ -205,16 +246,60 @@ export function HelpSupportView() {
               <MessageSquare size={16} className="text-zinc-400" />
             </div>
 
-            {ticketSubmitted ? (
-              <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs text-center space-y-1">
-                <CheckCircle2 size={22} className="mx-auto mb-1 text-emerald-600 dark:text-emerald-400" />
-                <b className="block">Tiket Dukungan Berhasil Dikirim</b>
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-300/80">
-                  Tim teknis kami telah menerima pertanyaan Anda dan akan menindaklanjutinya dalam 4 jam kerja.
-                </p>
-              </div>
+            {ticketReceipt ? (
+              ticketReceipt.deliveredVia === 'offline' ? (
+                <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs space-y-2">
+                  <div className="flex items-center gap-2 font-semibold">
+                    <AlertCircle size={15} className="shrink-0" />
+                    <span>Mode Lokal (Offline): Server Tidak Terhubung</span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed">
+                    Untuk mengirim tiket otomatis ke server PocketBase, silakan masuk ke akun cloud terlebih dahulu, atau kirim pertanyaan langsung lewat klien email Anda.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={`mailto:support@applyflow.app?subject=${encodeURIComponent(ticketSubject)}&body=${encodeURIComponent(ticketMessage)}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-900 text-white text-[11px] font-medium hover:bg-amber-800"
+                    >
+                      <Mail size={12} /> Buka Klien Email
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setTicketReceipt(null)}
+                      className="px-3 py-1.5 rounded-md border border-amber-300 dark:border-amber-700 text-[11px] font-medium hover:bg-amber-100/60 dark:hover:bg-amber-900/30 cursor-pointer"
+                    >
+                      Kembali ke Formulir
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs text-center space-y-1.5">
+                  <CheckCircle2 size={22} className="mx-auto mb-1 text-emerald-600 dark:text-emerald-400" />
+                  <b className="block">
+                    Tiket {ticketReceipt.ticketId} Diterima Server
+                  </b>
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-300/80">
+                    {ticketReceipt.deliveredVia === 'smtp'
+                      ? `Diteruskan melalui relay SMTP server${ticketReceipt.supportEmail ? ` ke ${ticketReceipt.supportEmail}` : ''}.`
+                      : 'Tercatat pada log dukungan server PocketBase untuk ditinjau administrator.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTicketReceipt(null)}
+                    className="mt-1 inline-flex px-3 py-1 rounded border border-emerald-300 dark:border-emerald-700 text-[11px] font-medium hover:bg-emerald-100/70 dark:hover:bg-emerald-900/30 cursor-pointer"
+                  >
+                    Buat Tiket Baru
+                  </button>
+                </div>
+              )
             ) : (
-              <form onSubmit={handleSendTicket} className="flex flex-col gap-3 text-xs">
+              <form onSubmit={(e) => void handleSendTicket(e)} className="flex flex-col gap-3 text-xs">
+                {ticketError && (
+                  <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] flex items-start gap-1.5">
+                    <AlertCircle size={13} className="mt-0.5 shrink-0" />
+                    <span>{ticketError}</span>
+                  </div>
+                )}
                 <div>
                   <label className="block text-[10px] font-mono uppercase font-semibold text-zinc-400 mb-1">
                     Topik / Subjek
@@ -226,6 +311,7 @@ export function HelpSupportView() {
                     placeholder="Contoh: Pertanyaan seputar perhitungan BPJS atau PPh 21"
                     className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-100"
                     required
+                    minLength={3}
                   />
                 </div>
 
@@ -237,17 +323,19 @@ export function HelpSupportView() {
                     rows={3}
                     value={ticketMessage}
                     onChange={(e) => setTicketMessage(e.target.value)}
-                    placeholder="Tuliskan kendala atau pertanyaan yang ingin Anda konsultasikan..."
+                    placeholder="Tuliskan kendala atau pertanyaan yang ingin Anda konsultasikan (minimal 10 karakter)..."
                     className="w-full px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-100 resize-none"
                     required
+                    minLength={10}
                   />
                 </div>
 
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 active:scale-[0.98] transition-all cursor-pointer mt-1"
+                  disabled={ticketSubmitting}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 disabled:opacity-50 active:scale-[0.98] transition-all cursor-pointer mt-1"
                 >
-                  <Send size={13} /> Kirim Tiket Dukungan
+                  <Send size={13} /> {ticketSubmitting ? 'Mengirim ke Server...' : 'Kirim Tiket Dukungan'}
                 </button>
               </form>
             )}

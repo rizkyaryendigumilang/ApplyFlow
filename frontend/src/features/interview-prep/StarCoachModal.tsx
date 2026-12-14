@@ -166,11 +166,14 @@ function StarCoachModalContent({
   };
 
   const handleSave = async () => {
+    if (!onSaveStories) {
+      setCopyFeedback('Mode pratinjau: buka STAR Coach dari detail lamaran/wawancara untuk menyimpan ke database.');
+      setTimeout(() => setCopyFeedback(null), 3500);
+      return;
+    }
     setIsSaving(true);
     try {
-      if (onSaveStories) {
-        await onSaveStories(stories);
-      }
+      await onSaveStories(stories);
       setCopyFeedback('STAR Stories berhasil disimpan ke logistik interview!');
       setTimeout(() => setCopyFeedback(null), 3000);
     } catch (err: unknown) {
@@ -283,15 +286,17 @@ Score: ${audit.score}/100 | Key Metrics: ${audit.uniqueMetrics.join(', ') || 'No
             >
               <Copy size={13} /> Copy Rehearsal Text
             </button>
-            <button
-              type="button"
-              className="primary compact-btn"
-              onClick={handleSave}
-              disabled={isSaving}
-              style={{ background: '#202320', color: '#f5f5f0' }}
-            >
-              <Save size={13} /> {isSaving ? 'Menyimpan...' : 'Simpan STAR Stories'}
-            </button>
+            {onSaveStories && (
+              <button
+                type="button"
+                className="primary compact-btn"
+                onClick={handleSave}
+                disabled={isSaving}
+                style={{ background: '#202320', color: '#f5f5f0' }}
+              >
+                <Save size={13} /> {isSaving ? 'Menyimpan...' : 'Simpan STAR Stories'}
+              </button>
+            )}
             <button
               type="button"
               className="close-btn"

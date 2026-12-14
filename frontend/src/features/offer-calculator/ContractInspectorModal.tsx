@@ -202,17 +202,20 @@ function ContractInspectorModalContent({
   };
 
   const handleSaveResult = async () => {
+    if (!onSaveInspection) {
+      setCopyFeedback('Mode kalkulator mandiri: tautkan ke lamaran di Pipeline untuk menyimpan hasil audit.');
+      setTimeout(() => setCopyFeedback(null), 3500);
+      return;
+    }
     setIsSaving(true);
     try {
-      if (onSaveInspection) {
-        await onSaveInspection({
-          riskScore: 100 - inspection.safetyScore,
-          verdict: inspection.verdict,
-          scannedAt: new Date().toISOString(),
-          notes: contractText.slice(0, 4000),
-          findings: inspection.findings,
-        });
-      }
+      await onSaveInspection({
+        riskScore: 100 - inspection.safetyScore,
+        verdict: inspection.verdict,
+        scannedAt: new Date().toISOString(),
+        notes: contractText.slice(0, 4000),
+        findings: inspection.findings,
+      });
       setCopyFeedback('Hasil audit kontrak berhasil disimpan ke aplikasi!');
       setTimeout(() => setCopyFeedback(null), 3000);
     } catch (err: unknown) {
@@ -311,15 +314,17 @@ function ContractInspectorModalContent({
             >
               <Copy size={13} /> Copy Counter-Draft
             </button>
-            <button
-              type="button"
-              className="primary compact-btn"
-              onClick={handleSaveResult}
-              disabled={isSaving}
-              style={{ background: '#202320', color: '#f5f5f0' }}
-            >
-              <Save size={13} /> {isSaving ? 'Menyimpan...' : 'Simpan Hasil Audit'}
-            </button>
+            {onSaveInspection && (
+              <button
+                type="button"
+                className="primary compact-btn"
+                onClick={handleSaveResult}
+                disabled={isSaving}
+                style={{ background: '#202320', color: '#f5f5f0' }}
+              >
+                <Save size={13} /> {isSaving ? 'Menyimpan...' : 'Simpan Hasil Audit'}
+              </button>
+            )}
             <button
               type="button"
               className="close-btn"

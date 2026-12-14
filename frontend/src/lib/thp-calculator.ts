@@ -137,16 +137,64 @@ const TER_B_BRACKETS: [number, number][] = [
   [1400000000, 31.0],
 ];
 
+// PPh 21 TER Table C (K/3) per PP 58/2023 & PMK 168/2023
+const TER_C_BRACKETS: [number, number][] = [
+  [6600000, 0],
+  [6950000, 0.25],
+  [7350000, 0.5],
+  [7800000, 0.75],
+  [8850000, 1.0],
+  [9800000, 1.25],
+  [10950000, 1.5],
+  [11200000, 1.75],
+  [12050000, 2.0],
+  [12950000, 3.0],
+  [14150000, 4.0],
+  [15550000, 5.0],
+  [17050000, 6.0],
+  [19500000, 7.0],
+  [22700000, 8.0],
+  [26600000, 9.0],
+  [28100000, 10.0],
+  [30100000, 11.0],
+  [32600000, 12.0],
+  [35400000, 13.0],
+  [38900000, 14.0],
+  [43000000, 15.0],
+  [47400000, 16.0],
+  [51200000, 17.0],
+  [55800000, 18.0],
+  [60400000, 19.0],
+  [66700000, 20.0],
+  [74500000, 21.0],
+  [83200000, 22.0],
+  [95600000, 23.0],
+  [110000000, 24.0],
+  [134000000, 25.0],
+  [169000000, 26.0],
+  [221000000, 27.0],
+  [390000000, 28.0],
+  [463000000, 29.0],
+  [561000000, 30.0],
+  [709000000, 31.0],
+  [965000000, 32.0],
+  [1419000000, 33.0],
+];
+
 export function getTERRate(monthlyGross: number, ptkp: PTKPCategory): number {
-  const isB = ['K/1', 'K/2'].includes(ptkp);
-  const brackets = isB ? TER_B_BRACKETS : TER_A_BRACKETS;
+  const brackets =
+    ptkp === 'K/3'
+      ? TER_C_BRACKETS
+      : ['K/1', 'K/2'].includes(ptkp)
+      ? TER_B_BRACKETS
+      : TER_A_BRACKETS;
 
   for (const [limit, rate] of brackets) {
     if (monthlyGross <= limit) {
       return rate;
     }
   }
-  return isB ? 34.0 : 34.0;
+  return 34.0;
 }
 
 export function calculateTHP(pkg: OfferPackage): THPBreakdown {

@@ -1,3 +1,5 @@
+import { daysSince } from '../../lib/utils.ts';
+
 export interface RadarApp {
   id: string;
   company: string;
@@ -44,10 +46,7 @@ export interface FunnelStats {
  * Calculates days passed since a given ISO date string.
  */
 export function getDaysSince(dateStr?: string): number {
-  if (!dateStr) return 0;
-  const time = new Date(dateStr).getTime();
-  if (isNaN(time)) return 0;
-  return Math.max(0, Math.floor((Date.now() - time) / (1000 * 3600 * 24)));
+  return dateStr ? daysSince(dateStr) : 0;
 }
 
 /**

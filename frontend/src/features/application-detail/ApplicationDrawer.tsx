@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   ShieldAlert,
@@ -15,25 +15,24 @@ import {
   AlertCircle,
   Link2,
   Trash2,
+  Pencil,
+  Save,
+  Check,
 } from 'lucide-react';
-import type { Application, Status } from '../../lib/pb-types';
-import { salary, sanitizeUrl } from '../../lib/utils';
+import type { Application, Interview, Status } from '../../lib/pb-types';
+import type { ContractChecklist } from '../../lib/vendor-risk-evaluator';
+import { parsePaySummary, salary, sanitizeUrl } from '../../lib/utils';
 import { useApplicationEvents } from '../../hooks/useApplicationEvents';
 import { VendorRiskModal } from './VendorRiskModal';
 import { AtsResumeFormatterModal } from '../resume-formatter/AtsResumeFormatterModal';
 import { StarCoachModal } from '../interview-prep/StarCoachModal';
 import { ContractInspectorModal } from '../offer-calculator/ContractInspectorModal';
 
-export const STATUS_RANKS: Record<Status, number> = {
-  Wishlist: 0,
-  Applied: 1,
-  Viewed: 2,
-  Screening: 3,
-  Interview: 4,
-  Offer: 5,
-  Rejected: 90,
-  Ghosted: 95,
-};
+import {
+  STATUS_RANKS,
+  validateStatusTransition,
+} from '../../hooks/application-helpers';
+export { STATUS_RANKS };
 
 const allStatuses: Status[] = [
   'Wishlist',
@@ -50,16 +49,24 @@ export interface ApplicationDrawerProps {
   application: Application;
   onClose: () => void;
   onUpdateStatus: (id: string, s: Status) => Promise<void>;
+  onUpdate?: (id: string, patch: Partial<Application>) => Promise<Application | unknown>;
   onOpenFollowUp: (a: Application) => void;
   onDelete?: (id: string) => Promise<void>;
+  interviews?: Interview[];
+  onAddInterview?: (data: Omit<Interview, 'id'>) => Promise<Interview>;
+  onUpdateInterview?: (id: string, patch: Partial<Interview>) => Promise<Interview>;
 }
 
 export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
   application: a,
   onClose,
   onUpdateStatus,
+  onUpdate,
   onOpenFollowUp,
   onDelete,
+  interviews = [],
+  onAddInterview,
+  onUpdateInterview,
 }) => {
   const [activeTab, setActiveTab] = useState<'properties' | 'activity' | 'notes'>('properties');
   const [error, setError] = useState('');
@@ -71,29 +78,123 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
   const [showContractInspector, setShowContractInspector] = useState(false);
   const { events, loading: eventsLoading } = useApplicationEvents(a.id);
 
-  const curRank = STATUS_RANKS[a.status] ?? 0;
+  const [draftNotes, setDraftNotes] = useState(a.notes || '');
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [notesSavedMsg, setNotesSavedMsg] = useState(false);
+  const [isEditingProps, setIsEditingProps] = useState(false);
+  const [savingProps, setSavingProps] = useState(false);
+  const [editForm, setEditForm] = useState({
+    company: a.company,
+    position: a.position,
+    location: a.location || '',
+    type: a.type,
+    mode: a.mode,
+    pay: a.pay || '',
+    link: a.link || '',
+    contactName: a.contactName || '',
+    contact: a.contact || '',
+    cvVersion: a.cvVersion || '',
+    sentAt: (a.sentAt || '').slice(0, 10),
+    nextFollowUp: (a.nextFollowUp || '').slice(0, 10),
+  });
+
+  useEffect(() => {
+    setDraftNotes(a.notes || '');
+    setNotesSavedMsg(false);
+    setIsEditingProps(false);
+    setEditForm({
+      company: a.company,
+      position: a.position,
+      location: a.location || '',
+      type: a.type,
+      mode: a.mode,
+      pay: a.pay || '',
+      link: a.link || '',
+      contactName: a.contactName || '',
+      contact: a.contact || '',
+      cvVersion: a.cvVersion || '',
+      sentAt: (a.sentAt || '').slice(0, 10),
+      nextFollowUp: (a.nextFollowUp || '').slice(0, 10),
+    });
+  }, [a]);
+
+  const linkedInterview = interviews.find((i) => i.application === a.id) || null;
+  let initialVendorChecklist: Partial<ContractChecklist> | undefined;
+  if (a.contractInspection?.notes && a.contractInspection.notes.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(a.contractInspection.notes) as Partial<ContractChecklist>;
+      if (parsed && typeof parsed === 'object') initialVendorChecklist = parsed;
+    } catch {
+      // Notes hold plain contract text from ContractInspectorModal
+    }
+  }
+
+  const handleSaveNotes = async () => {
+    if (!onUpdate || savingNotes) return;
+    setError('');
+    setSavingNotes(true);
+    setNotesSavedMsg(false);
+    try {
+      await onUpdate(a.id, { notes: draftNotes });
+      setNotesSavedMsg(true);
+      setTimeout(() => setNotesSavedMsg(false), 2500);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Gagal menyimpan catatan');
+    } finally {
+      setSavingNotes(false);
+    }
+  };
+
+  const handleSaveProperties = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUpdate || savingProps) return;
+    if (!editForm.company.trim() || !editForm.position.trim()) {
+      setError('Nama perusahaan dan posisi wajib diisi.');
+      return;
+    }
+    setError('');
+    setSavingProps(true);
+    try {
+      const cleanedLink = sanitizeUrl(editForm.link);
+      const parsedPay = editForm.pay.trim() ? parsePaySummary(editForm.pay) : null;
+      await onUpdate(a.id, {
+        company: editForm.company.trim(),
+        position: editForm.position.trim(),
+        location: editForm.location.trim(),
+        type: editForm.type,
+        mode: editForm.mode,
+        pay: editForm.pay.trim(),
+        ...(parsedPay
+          ? {
+              salaryMin: parsedPay.salaryMin,
+              salaryMax: parsedPay.salaryMax,
+              salaryPeriod: parsedPay.salaryPeriod,
+            }
+          : {}),
+        link: cleanedLink === '#' ? '' : cleanedLink,
+        contactName: editForm.contactName.trim(),
+        contact: editForm.contact.trim(),
+        cvVersion: editForm.cvVersion.trim(),
+        sentAt: editForm.sentAt || a.sentAt,
+        nextFollowUp: editForm.nextFollowUp || '',
+      });
+      setIsEditingProps(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Gagal menyimpan perubahan properti');
+    } finally {
+      setSavingProps(false);
+    }
+  };
+
   const safeLink = sanitizeUrl(a.link);
   const hasSafeLink = Boolean(safeLink && safeLink !== '#');
 
   const handleStatusChange = async (newStatus: Status) => {
     setError('');
 
-    // Monotonic State Progression Guard (ADR-0002)
-    const newRank = STATUS_RANKS[newStatus] ?? 0;
-    const isTerminal = ['Rejected', 'Ghosted'].includes(newStatus);
-    const isCurrentTerminal = ['Rejected', 'Ghosted'].includes(a.status);
-
-    if (!isTerminal && !isCurrentTerminal && newRank < curRank) {
-      setError(
-        `Regresi status ditolak: Tidak dapat menurunkan tahapan dari "${a.status}" ke "${newStatus}". Hierarki kemajuan bersifat monoton demi integritas funnel (ADR-0002).`
-      );
-      return;
-    }
-
-    if (a.status === 'Offer' && newStatus === 'Rejected') {
-      setError(
-        'Inkonsistensi status: Posisi yang telah mencapai status "Offer" tidak dapat diubah menjadi "Rejected" (ADR-0002).'
-      );
+    const violation = validateStatusTransition(a.status, newStatus);
+    if (violation) {
+      setError(violation);
       return;
     }
 
@@ -193,13 +294,10 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
                 className="px-3 py-1 text-xs font-semibold rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-2xs focus:outline-none focus:ring-1 focus:ring-zinc-400 cursor-pointer"
               >
                 {allStatuses.map((s) => {
-                  const targetRank = STATUS_RANKS[s];
-                  const isTargetTerminal = ['Rejected', 'Ghosted'].includes(s);
-                  const isCurrentTerminal = ['Rejected', 'Ghosted'].includes(a.status);
-                  const isDowngrade =
-                    !isTargetTerminal && !isCurrentTerminal && targetRank < curRank;
+                  const violation = validateStatusTransition(a.status, s);
                   const isOfferToRejected = a.status === 'Offer' && s === 'Rejected';
-                  const isDisabled = isDowngrade || isOfferToRejected;
+                  const isDowngrade = Boolean(violation) && !isOfferToRejected;
+                  const isDisabled = Boolean(violation);
 
                   return (
                     <option key={s} value={s} disabled={isDisabled}>
@@ -309,7 +407,161 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
           {activeTab === 'properties' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {onUpdate && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-400">
+                    Detail &amp; Properti Lamaran
+                  </span>
+                  {!isEditingProps && (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingProps(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                    >
+                      <Pencil size={11} />
+                      <span>Edit Properti</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {isEditingProps ? (
+                <form onSubmit={handleSaveProperties} className="space-y-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Perusahaan *</span>
+                      <input
+                        type="text"
+                        required
+                        value={editForm.company}
+                        onChange={(e) => setEditForm((f) => ({ ...f, company: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Posisi *</span>
+                      <input
+                        type="text"
+                        required
+                        value={editForm.position}
+                        onChange={(e) => setEditForm((f) => ({ ...f, position: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Lokasi</span>
+                      <input
+                        type="text"
+                        value={editForm.location}
+                        onChange={(e) => setEditForm((f) => ({ ...f, location: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Rentang Gaji (Pay)</span>
+                      <input
+                        type="text"
+                        value={editForm.pay}
+                        onChange={(e) => setEditForm((f) => ({ ...f, pay: e.target.value }))}
+                        placeholder="e.g. Rp 15.000.000 - Rp 22.000.000"
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-mono"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Penempatan</span>
+                      <select
+                        value={editForm.type}
+                        onChange={(e) => setEditForm((f) => ({ ...f, type: e.target.value as Application['type'] }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      >
+                        <option value="In-house">In-house</option>
+                        <option value="Vendor / Outsource">Vendor / Outsource</option>
+                        <option value="Contract">Contract</option>
+                        <option value="Full-time">Full-time</option>
+                        <option value="Part-time">Part-time</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Mode Kerja</span>
+                      <select
+                        value={editForm.mode}
+                        onChange={(e) => setEditForm((f) => ({ ...f, mode: e.target.value as Application['mode'] }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      >
+                        <option value="Remote">Remote</option>
+                        <option value="Hybrid">Hybrid</option>
+                        <option value="On-site">On-site</option>
+                        <option value="In-person">In-person</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1 sm:col-span-2">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Tautan Lowongan</span>
+                      <input
+                        type="url"
+                        value={editForm.link}
+                        onChange={(e) => setEditForm((f) => ({ ...f, link: e.target.value }))}
+                        placeholder="https://..."
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-mono"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Nama Kontak HR</span>
+                      <input
+                        type="text"
+                        value={editForm.contactName}
+                        onChange={(e) => setEditForm((f) => ({ ...f, contactName: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Email / Telepon</span>
+                      <input
+                        type="text"
+                        value={editForm.contact}
+                        onChange={(e) => setEditForm((f) => ({ ...f, contact: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Tanggal Kirim</span>
+                      <input
+                        type="date"
+                        value={editForm.sentAt}
+                        onChange={(e) => setEditForm((f) => ({ ...f, sentAt: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-mono"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[10px] font-semibold uppercase text-zinc-500">Target Follow-Up</span>
+                      <input
+                        type="date"
+                        value={editForm.nextFollowUp}
+                        onChange={(e) => setEditForm((f) => ({ ...f, nextFollowUp: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 font-mono"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingProps(false)}
+                      className="px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 font-medium"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingProps}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 font-semibold disabled:opacity-50"
+                    >
+                      <Save size={12} />
+                      <span>{savingProps ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-lg border border-zinc-200/70 dark:border-zinc-800/70 bg-zinc-50/50 dark:bg-zinc-900/30">
                   <span className="text-[10px] uppercase font-semibold text-zinc-400 tracking-wider block mb-1">
                     Estimasi Gaji / THP
@@ -421,6 +673,24 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
                   )}
                 </div>
               </div>
+              {a.contractInspection && (
+                <div className="p-3 rounded-lg border border-amber-200/80 bg-amber-50/50 dark:border-amber-800/60 dark:bg-amber-950/20 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-amber-800 dark:text-amber-300">
+                      Audit Kontrak / Vendor Tersimpan
+                    </span>
+                    <span className="font-mono text-[11px] font-bold">
+                      {a.contractInspection.verdict || `Risk ${a.contractInspection.riskScore}/100`}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                    {a.contractInspection.findings.length} temuan ·{' '}
+                    {new Date(a.contractInspection.scannedAt).toLocaleDateString('id-ID')}
+                  </p>
+                </div>
+              )}
+                </>
+              )}
             </div>
           )}
 
@@ -456,12 +726,42 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
 
           {activeTab === 'notes' && (
             <div className="space-y-3">
-              <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
-                Catatan Wawancara & Peluang
-              </label>
-              <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed min-h-[140px] whitespace-pre-wrap">
-                {a.notes || 'Belum ada catatan untuk lowongan ini.'}
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
+                  Catatan Wawancara &amp; Peluang
+                </label>
+                {notesSavedMsg && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                    <Check size={12} /> Tersimpan
+                  </span>
+                )}
               </div>
+              {onUpdate ? (
+                <>
+                  <textarea
+                    rows={7}
+                    value={draftNotes}
+                    onChange={(e) => setDraftNotes(e.target.value)}
+                    placeholder="Tulis catatan hasil wawancara, rincian benefit, atau feedback HR..."
+                    className="w-full p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/60 text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed focus:outline-none focus:border-zinc-900 dark:focus:border-zinc-100 select-text"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={savingNotes || draftNotes === (a.notes || '')}
+                      onClick={handleSaveNotes}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 text-xs font-semibold disabled:opacity-50"
+                    >
+                      <Save size={12} />
+                      <span>{savingNotes ? 'Menyimpan...' : 'Simpan Catatan'}</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="p-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 text-xs text-zinc-800 dark:text-zinc-200 leading-relaxed min-h-[140px] whitespace-pre-wrap">
+                  {a.notes || 'Belum ada catatan untuk lowongan ini.'}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -522,6 +822,14 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
         <VendorRiskModal
           companyName={a.company}
           positionTitle={a.position}
+          initialChecklist={initialVendorChecklist}
+          onSaveRisk={
+            onUpdate
+              ? async (inspectionData) => {
+                  await onUpdate(a.id, { contractInspection: inspectionData });
+                }
+              : undefined
+          }
           onClose={() => setShowVendorRisk(false)}
         />
       )}
@@ -538,8 +846,30 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
         <StarCoachModal
           isOpen={showStarCoach}
           onClose={() => setShowStarCoach(false)}
+          interview={linkedInterview}
           roleTitle={a.position}
           companyName={a.company}
+          onSaveStories={
+            linkedInterview && onUpdateInterview
+              ? async (stories) => {
+                  await onUpdateInterview(linkedInterview.id, {
+                    starStories: stories,
+                    questions: stories.map((s) => s.question).filter(Boolean),
+                  });
+                }
+              : onAddInterview
+              ? async (stories) => {
+                  await onAddInterview({
+                    application: a.id,
+                    round: 'STAR Prep',
+                    scheduledAt: '',
+                    status: 'Scheduled',
+                    questions: stories.map((s) => s.question).filter(Boolean),
+                    starStories: stories,
+                  });
+                }
+              : undefined
+          }
         />
       )}
 
@@ -548,6 +878,13 @@ export const ApplicationDrawer: React.FC<ApplicationDrawerProps> = ({
           isOpen={showContractInspector}
           onClose={() => setShowContractInspector(false)}
           application={a}
+          onSaveInspection={
+            onUpdate
+              ? async (inspectionData) => {
+                  await onUpdate(a.id, { contractInspection: inspectionData });
+                }
+              : undefined
+          }
         />
       )}
     </div>

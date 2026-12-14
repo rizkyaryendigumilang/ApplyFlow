@@ -32,9 +32,10 @@ import { ContractInspectorModal } from './ContractInspectorModal';
 
 interface OfferComparatorViewProps {
   applications: Application[];
+  onUpdateApplication?: (id: string, patch: Partial<Application>) => Promise<Application | unknown>;
 }
 
-export function OfferComparatorView({ applications }: OfferComparatorViewProps) {
+export function OfferComparatorView({ applications, onUpdateApplication }: OfferComparatorViewProps) {
   const { offers, loading: offersLoading, addOffer, updateOffer, removeOffer } = useOffers();
   const [selectedAuditOffer, setSelectedAuditOffer] = useState<OfferPackage | null>(null);
   const [isContractModalOpen, setIsContractModalOpen] = useState(false);
@@ -554,21 +555,58 @@ Thank you for your consideration, and I look forward to your thoughts.`;
       )}
 
       {/* Modal Audit Risiko */}
-      {selectedAuditOffer && (
-        <VendorRiskModal
-          companyName={selectedAuditOffer.company}
-          positionTitle={selectedAuditOffer.position}
-          onClose={() => setSelectedAuditOffer(null)}
-        />
-      )}
+      {selectedAuditOffer && (() => {
+        const linkedApp =
+          applications.find(
+            (a) =>
+              a.id === (selectedAuditOffer as StoredOfferPackage).application ||
+              (selectedAuditOffer.company &&
+                a.company.toLowerCase() === selectedAuditOffer.company.toLowerCase() &&
+                a.position.toLowerCase() === selectedAuditOffer.position.toLowerCase())
+          ) || undefined;
+        return (
+          <VendorRiskModal
+            companyName={selectedAuditOffer.company}
+            positionTitle={selectedAuditOffer.position}
+            onSaveRisk={
+              linkedApp && onUpdateApplication
+                ? async (inspectionData) => {
+                    await onUpdateApplication(linkedApp.id, { contractInspection: inspectionData });
+                  }
+                : undefined
+            }
+            onClose={() => setSelectedAuditOffer(null)}
+          />
+        );
+      })()}
 
       {/* Modal Audit Kontrak PKWT */}
-      {isContractModalOpen && (
-        <ContractInspectorModal
-          isOpen={isContractModalOpen}
-          onClose={() => setIsContractModalOpen(false)}
-        />
-      )}
+      {isContractModalOpen && (() => {
+        const targetOffer = evaluatedOffers[0]?.pkg;
+        const linkedApp =
+          (targetOffer &&
+            applications.find(
+              (a) =>
+                a.id === targetOffer.application ||
+                (targetOffer.company &&
+                  a.company.toLowerCase() === targetOffer.company.toLowerCase())
+            )) ||
+          applications.find((a) => a.status === 'Offer');
+        return (
+          <ContractInspectorModal
+            isOpen={isContractModalOpen}
+            application={linkedApp}
+            onSaveInspection={
+              linkedApp && onUpdateApplication
+                ? async (inspectionData) => {
+                    await onUpdateApplication(linkedApp.id, { contractInspection: inspectionData });
+                  }
+                : undefined
+            }
+            onClose={() => setIsContractModalOpen(false)}
+          />
+        );
+      })()}
 
       {/* Modal Script Negosiasi Gaji */}
       {negotiateOffer && (

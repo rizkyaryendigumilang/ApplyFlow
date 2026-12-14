@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Calendar, Copy, Download, Lock, Mail, RefreshCw, Send, Smartphone, Trash2 } from 'lucide-react';
+import { Calendar, Check, Copy, Download, Lock, Mail, RefreshCw, Send, Smartphone, Trash2 } from 'lucide-react';
 import { isOfflineMode } from '../../../lib/pocketbase';
 import { useRecruitmentNotifications } from '../../../hooks/useRecruitmentNotifications';
 import type { Application, Interview } from '../../../lib/pb-types';
@@ -32,6 +32,7 @@ export function SettingsIntegrationsTab({
   const [isSavingTelegram, setIsSavingTelegram] = useState(false);
   const [isSyncingGmail, setIsSyncingGmail] = useState(false);
   const [gmailSyncStatus, setGmailSyncStatus] = useState<string | null>(null);
+  const [webcalCopied, setWebcalCopied] = useState(false);
   const {
     gmailConnection,
     notifications,
@@ -517,11 +518,17 @@ export function SettingsIntegrationsTab({
             type="button"
             className="secondary compact-btn"
             onClick={() => {
-              void navigator.clipboard.writeText('https://junction.local/api/calendar/feed.ics');
-              alert('WebCal feed URL disalin ke clipboard!');
+              navigator.clipboard
+                ?.writeText('https://junction.local/api/calendar/feed.ics')
+                .then(() => {
+                  setWebcalCopied(true);
+                  setTimeout(() => setWebcalCopied(false), 2500);
+                })
+                .catch(() => {});
             }}
           >
-            <Copy size={12} /> Salin URL WebCal Feed
+            {webcalCopied ? <Check size={12} /> : <Copy size={12} />}{' '}
+            {webcalCopied ? 'URL WebCal Tersalin' : 'Salin URL WebCal Feed'}
           </button>
         </div>
       </div>

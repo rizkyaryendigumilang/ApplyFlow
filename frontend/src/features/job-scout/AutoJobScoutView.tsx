@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Compass,
   ExternalLink,
@@ -77,6 +77,15 @@ export function AutoJobScoutView({
   // Filter State
   const defaultRole = profile.targetRoles?.[0] || '';
   const [selectedRole, setSelectedRole] = useState<string>(defaultRole);
+  const hasAutoSyncedRole = useRef(false);
+
+  useEffect(() => {
+    const firstRole = profile.targetRoles?.[0] || '';
+    if (!hasAutoSyncedRole.current && firstRole) {
+      hasAutoSyncedRole.current = true;
+      setSelectedRole((prev) => prev || firstRole);
+    }
+  }, [profile.targetRoles]);
   const [customQuery, setCustomQuery] = useState<string>('');
   const [selectedPlatform, setSelectedPlatform] = useState<JobPlatform | 'All'>('All');
   const [selectedLocation, setSelectedLocation] = useState<string>('Jakarta');

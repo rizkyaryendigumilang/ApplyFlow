@@ -1,4 +1,40 @@
-import type { Application } from '../lib/pb-types';
+import type { Application, Status } from '../lib/pb-types';
+
+export const STATUS_RANKS: Record<Status, number> = {
+  Wishlist: 0,
+  Applied: 1,
+  Viewed: 2,
+  Screening: 3,
+  Interview: 4,
+  Offer: 5,
+  Rejected: 90,
+  Ghosted: 95,
+};
+
+/**
+ * Enforces monotonic state hierarchy (Wishlist < Applied < Viewed < Screening < Interview < Offer)
+ * and prevents invalid Offer -> Rejected transitions (ADR-0002).
+ */
+export function validateStatusTransition(
+  currentStatus: Status,
+  nextStatus: Status
+): string | null {
+  if (currentStatus === nextStatus) return null;
+  const curRank = STATUS_RANKS[currentStatus] ?? 0;
+  const newRank = STATUS_RANKS[nextStatus] ?? 0;
+  const isTerminal = nextStatus === 'Rejected' || nextStatus === 'Ghosted';
+  const isCurrentTerminal = currentStatus === 'Rejected' || currentStatus === 'Ghosted';
+
+  if (!isTerminal && !isCurrentTerminal && newRank < curRank) {
+    return `Regresi status ditolak: Tidak dapat menurunkan tahapan dari "${currentStatus}" ke "${nextStatus}". Hierarki kemajuan bersifat monoton demi integritas funnel (ADR-0002).`;
+  }
+
+  if (currentStatus === 'Offer' && nextStatus === 'Rejected') {
+    return 'Inkonsistensi status: Posisi yang telah mencapai status "Offer" tidak dapat diubah menjadi "Rejected" (ADR-0002).';
+  }
+
+  return null;
+}
 
 export type RealtimeAction = 'create' | 'update' | 'delete' | string;
 

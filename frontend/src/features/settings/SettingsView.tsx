@@ -19,6 +19,9 @@ import { clearSession, pb } from '../../lib/pocketbase';
 import type { Application, CVArtifact, Interview } from '../../lib/pb-types';
 import { useCandidateProfile } from '../../hooks/useCandidateProfile';
 import { usePreferences } from '../../hooks/usePreferences';
+import { useOffers } from '../../hooks/useOffers';
+import { useJobLeads } from '../../hooks/useJobLeads';
+import type { BackupDataPayload } from '../../lib/data-transfer';
 import { AtsResumeFormatterModal } from '../resume-formatter/AtsResumeFormatterModal';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import type { SectionItem, SettingsSection } from './types';
@@ -36,6 +39,7 @@ interface SettingsViewProps {
   cvs: CVArtifact[];
   interviews: Interview[];
   onImportApplications?: (imported: Partial<Application>[]) => Promise<void> | void;
+  onRestoreBackup?: (payload: BackupDataPayload) => Promise<string>;
   onResetToSeed?: () => void;
   onNavigateTab?: (tab: 'pipeline' | 'jobhunter' | 'applyflow' | 'inbox') => void;
 }
@@ -56,6 +60,7 @@ export function SettingsView({
   cvs,
   interviews,
   onImportApplications,
+  onRestoreBackup,
   onResetToSeed,
 }: SettingsViewProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('account');
@@ -64,6 +69,8 @@ export function SettingsView({
 
   const { profile, saveProfile } = useCandidateProfile();
   const { preferences, updatePreferences, resetPreferences, savedStatus } = usePreferences();
+  const { offers } = useOffers();
+  const { leads } = useJobLeads();
 
   const authDisplayName =
     (pb.authStore.model?.displayName as string) ||
@@ -244,10 +251,13 @@ export function SettingsView({
                 applications={applications}
                 cvs={cvs}
                 interviews={interviews}
+                offers={offers}
+                leads={leads}
                 profile={profile}
                 preferences={preferences}
                 resetPreferences={resetPreferences}
                 onImportApplications={onImportApplications}
+                onRestoreBackup={onRestoreBackup}
                 onResetToSeed={onResetToSeed}
               />
             )}

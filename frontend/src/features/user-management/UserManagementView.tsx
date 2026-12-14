@@ -62,6 +62,7 @@ export function UserManagementView() {
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<TeamMemberRole>('Career Coach');
   const [isSubmittingInvite, setIsSubmittingInvite] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const handleSendInvite = async (e: React.FormEvent) => {
@@ -105,9 +106,8 @@ export function UserManagementView() {
   };
 
   const handleRemoveMember = async (id: string) => {
-    if (confirm('Hapus akses anggota tim ini?')) {
-      await removeMember(id);
-    }
+    setConfirmDeleteId(null);
+    await removeMember(id);
   };
 
   return (
@@ -120,14 +120,14 @@ export function UserManagementView() {
               <Users size={17} />
             </div>
             <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 tracking-tight">
-              Manajemen Pengguna & Hak Akses
+              Manajemen Pengguna & Kolaborator
             </h1>
             <span className="text-[10px] font-mono uppercase font-semibold px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700">
-              Multi-Tenant RBAC
+              Direktori Kolaborator
             </span>
           </div>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1.5 leading-relaxed">
-            Kelola anggota tim, sesi review mentor karir, hak akses headhunter, dan izin delegasi akun.
+            Catat kolaborator (mentor karir, reviewer, atau headhunter) dan kirim undangan email untuk berbagi ringkasan progres. Isolasi database PocketBase tetap menegakkan aturan ketat <code className="font-mono text-[11px]">owner = @request.auth.id</code> per akun pemilik.
           </p>
         </div>
 
@@ -251,13 +251,33 @@ export function UserManagementView() {
                         >
                           {member.status === 'Suspended' ? 'Aktifkan' : 'Nonaktifkan'}
                         </button>
-                        <button
-                          onClick={() => void handleRemoveMember(member.id)}
-                          className="p-1.5 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
-                          title="Hapus anggota"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        {confirmDeleteId === member.id ? (
+                          <div className="inline-flex items-center gap-1 ml-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveMember(member.id)}
+                              className="px-2 py-1 rounded text-[10px] font-semibold bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer"
+                            >
+                              Konfirmasi Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-1 rounded text-[10px] border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(member.id)}
+                            className="p-1.5 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                            title="Hapus anggota"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     )}
                   </td>
@@ -272,10 +292,10 @@ export function UserManagementView() {
       {activeTab === 'roles' && (
         <div className="p-6 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-[#18181b] shadow-2xs">
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-1 tracking-tight">
-            Matriks Hak Akses & Kewenangan
+            Matriks Peran Referensi (Kolaborator Eksternal)
           </h3>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-4 leading-relaxed">
-            Keamanan multi-tenant memastikan kredensial OAuth terisolasi penuh, sementara coach hanya membaca catatan evaluasi.
+            Ruang kerja ApplyFlow menerapkan isolasi pemilik tunggal (<code className="font-mono text-[11px]">owner = @request.auth.id</code>), sehingga anggota undangan tidak mengakses database akun Anda secara langsung melainkan menerima ringkasan/undangan kolaborasi. Tabel di bawah adalah matriks acuan peran kolaborator.
           </p>
 
           <div className="rounded-lg border border-zinc-200/70 dark:border-zinc-800/70 overflow-hidden">

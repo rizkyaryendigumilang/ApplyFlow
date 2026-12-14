@@ -1,8 +1,9 @@
 import { lazy, Suspense } from 'react';
-import type { Application, ApplicationDraft, CVArtifact, Interview, JobLead } from '../../lib/pb-types';
+import type { Application, ApplicationDraft, CVArtifact, Interview, JobLead, Status } from '../../lib/pb-types';
 import type { Module } from '../../lib/navigation';
 import type { AppFollowUpItem, AppMetricTuple } from '../../hooks/useAppStats';
 import type { EvaluatorPrefillPayload, PromotedLeadPayload } from '../../hooks/useAppModals';
+import type { BackupDataPayload } from '../../lib/data-transfer';
 import { getActiveScopeId } from '../../lib/pocketbase';
 import { clearLegacyGlobalCache, clearScopedCache } from '../../lib/storage-scope';
 import { ErrorBoundary } from '../ErrorBoundary';
@@ -145,6 +146,9 @@ export interface AppRouterProps {
   onOpenAtsResume: () => void;
   onOpenStarCoach: (company: string, position: string) => void;
   onAddApplication: (draft: ApplicationDraft) => Promise<Application>;
+  onUpdateApplication?: (id: string, patch: Partial<Application>) => Promise<Application | unknown>;
+  onUpdateStatus?: (id: string, status: Status) => Promise<void>;
+  onRestoreBackup?: (payload: BackupDataPayload) => Promise<string>;
   onAddInterview: (data: Omit<Interview, 'id'>) => Promise<Interview>;
   onSetPromotedLead: (lead: PromotedLeadPayload | null) => void;
   onSetEvaluatorPrefill: (job: EvaluatorPrefillPayload | null) => void;
@@ -173,23 +177,39 @@ export function AppRouter({
   onOpenAtsResume,
   onOpenStarCoach,
   onAddApplication,
+  onUpdateApplication,
+  onUpdateStatus,
+  onRestoreBackup,
   onAddInterview,
   onSetPromotedLead,
   onSetEvaluatorPrefill,
 }: AppRouterProps) {
   const importBatch = async (imported: Partial<Application>[]) => {
+    const appKey = (company?: string, position?: string, sentAt?: string) =>
+      `${(company || '').trim().toLowerCase()}|${(position || '').trim().toLowerCase()}|${(sentAt || '').slice(0, 10)}`;
+    const existingKeys = new Set(
+      applications.map((a) => appKey(a.company, a.position, a.sentAt))
+    );
     for (const item of imported) {
+      const company = item.company || 'Unknown Company';
+      const position = item.position || 'Engineer';
+      const sentAt = item.sentAt || new Date().toISOString().slice(0, 10);
+      const key = appKey(company, position, sentAt);
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
       await onAddApplication({
-        company: item.company || 'Unknown Company',
-        position: item.position || 'Engineer',
+        company,
+        position,
         location: item.location || 'Jakarta',
         type: item.type || 'In-house',
         mode: item.mode || 'Hybrid',
         salaryMin: item.salaryMin || 0,
         salaryMax: item.salaryMax || 0,
         salaryPeriod: item.salaryPeriod || 'monthly',
+        pay: item.pay,
+        sent: item.sent,
         status: item.status || 'Wishlist',
-        sentAt: item.sentAt || new Date().toISOString().slice(0, 10),
+        sentAt,
         cvVersion: item.cvVersion || 'CV-General-v1',
         link: item.link,
         contactName: item.contactName,
@@ -249,13 +269,14 @@ export function AppRouter({
         ) : module === 'system' ? (
           <SystemPagesView onNavigateHome={() => onNavigate('pipeline')} />
         ) : module === 'offers' ? (
-          <OfferComparatorView applications={applications} />
+          <OfferComparatorView applications={applications} onUpdateApplication={onUpdateApplication} />
         ) : module === 'settings' ? (
           <SettingsView
             applications={applications}
             cvs={cvs}
             interviews={interviews}
             onImportApplications={importBatch}
+            onRestoreBackup={onRestoreBackup}
             onResetToSeed={() => {
               clearScopedCache(getActiveScopeId());
               clearLegacyGlobalCache();
@@ -316,7 +337,8 @@ export function AppRouter({
             onOpenFollowUp={onOpenFollowUp}
             onOpenAtsResume={onOpenAtsResume}
             onNavigate={onNavigate}
-            onAddApplication={onAddApplication}
+            onUpdateStatus={onUpdateStatus}
+            onImportApplications={importBatch}
           />
         )}
       </Suspense>

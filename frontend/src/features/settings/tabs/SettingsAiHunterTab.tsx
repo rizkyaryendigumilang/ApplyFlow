@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import type { CandidateProfile } from '../../../lib/pb-types';
 import type { CRMPreferences } from '../../../hooks/usePreferences';
@@ -20,6 +20,11 @@ export function SettingsAiHunterTab({
   const [newRoleInput, setNewRoleInput] = useState('');
   const [newSkillInput, setNewSkillInput] = useState('');
   const [newDealbreakerInput, setNewDealbreakerInput] = useState('');
+  const [minSalaryDraft, setMinSalaryDraft] = useState<number>(profile.minSalary || 0);
+
+  useEffect(() => {
+    setMinSalaryDraft(profile.minSalary || 0);
+  }, [profile.minSalary]);
 
   const handleAddRole = async () => {
     if (!newRoleInput.trim()) return;
@@ -137,23 +142,22 @@ export function SettingsAiHunterTab({
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9.]*"
-                value={
-                  typeof profile.minSalary === 'number'
-                    ? profile.minSalary > 0
-                      ? profile.minSalary.toLocaleString('id-ID')
-                      : ''
-                    : '15.000.000'
-                }
+                value={minSalaryDraft > 0 ? minSalaryDraft.toLocaleString('id-ID') : ''}
                 onChange={(e) => {
                   const digits = e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
-                  void saveProfile({ minSalary: digits === '' ? 0 : parseInt(digits, 10) });
+                  setMinSalaryDraft(digits === '' ? 0 : parseInt(digits, 10));
+                }}
+                onBlur={() => {
+                  if (minSalaryDraft !== (profile.minSalary || 0)) {
+                    void saveProfile({ minSalary: minSalaryDraft });
+                  }
                 }}
                 placeholder="15.000.000"
                 className="!pl-10 !mt-0 font-mono"
               />
             </div>
             <small className="field-hint">
-              Format: {idr(profile.minSalary || 15000000)} / bulan
+              Format: {idr(minSalaryDraft)} / bulan
             </small>
           </label>
 

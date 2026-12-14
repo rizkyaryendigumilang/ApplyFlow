@@ -1,7 +1,10 @@
+import { useState, type DragEvent } from 'react';
 import {
   Activity,
+  AlertCircle,
   ArrowUpRight,
   Eye,
+  EyeOff,
   FileText,
   Plus,
   Printer,
@@ -11,11 +14,13 @@ import {
   Settings,
   Sparkles,
   Target,
+  X,
   Zap,
 } from 'lucide-react';
-import type { Application, ApplicationDraft, CVArtifact, Status } from '../../lib/pb-types';
+import type { Application, CVArtifact, Status } from '../../lib/pb-types';
 import type { Module } from '../../lib/navigation';
 import type { AppFollowUpItem, AppMetricTuple } from '../../hooks/useAppStats';
+import { validateStatusTransition } from '../../hooks/application-helpers';
 import { responseRate } from '../../lib/utils';
 import { ApplicationCard } from '../kanban/ApplicationCard';
 import { JobTable } from '../spreadsheet-view/JobTable';
@@ -48,7 +53,8 @@ interface PipelineWorkspaceViewProps {
   onOpenFollowUp: (app: Application) => void;
   onOpenAtsResume: () => void;
   onNavigate: (mod: Module) => void;
-  onAddApplication: (draft: ApplicationDraft) => Promise<Application>;
+  onUpdateStatus?: (id: string, status: Status) => Promise<void>;
+  onImportApplications: (imported: Partial<Application>[]) => Promise<void>;
 }
 
 export function PipelineWorkspaceView({
@@ -67,8 +73,43 @@ export function PipelineWorkspaceView({
   onOpenFollowUp,
   onOpenAtsResume,
   onNavigate,
-  onAddApplication,
+  onUpdateStatus,
+  onImportApplications,
 }: PipelineWorkspaceViewProps) {
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<Status | null>(null);
+  const [moveError, setMoveError] = useState('');
+  const [showTerminalColumns, setShowTerminalColumns] = useState(false);
+
+  const terminalCount = filtered.filter(
+    (a) => a.status === 'Rejected' || a.status === 'Ghosted'
+  ).length;
+  const visibleStatuses = showTerminalColumns ? statuses : statuses.slice(0, 6);
+
+  const handleDropOnColumn = async (e: DragEvent<HTMLDivElement>, nextStatus: Status) => {
+    e.preventDefault();
+    const appId = e.dataTransfer.getData('text/plain') || draggedId;
+    setDraggedId(null);
+    setDragOverStatus(null);
+    if (!appId || !onUpdateStatus) return;
+
+    const app = applications.find((item) => item.id === appId);
+    if (!app || app.status === nextStatus) return;
+
+    const violation = validateStatusTransition(app.status, nextStatus);
+    if (violation) {
+      setMoveError(violation);
+      return;
+    }
+
+    setMoveError('');
+    try {
+      await onUpdateStatus(app.id, nextStatus);
+    } catch (cause) {
+      setMoveError(cause instanceof Error ? cause.message : 'Gagal memperbarui status lamaran.');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {hasDataError && (
@@ -119,7 +160,25 @@ export function PipelineWorkspaceView({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {view === 'board' && (
+              <button
+                type="button"
+                onClick={() => setShowTerminalColumns((prev) => !prev)}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-zinc-50 border border-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 rounded-md text-xs font-medium shadow-2xs transition-all"
+                title="Tampilkan atau sembunyikan kolom Rejected dan Ghosted"
+              >
+                {showTerminalColumns ? <EyeOff size={13} /> : <Eye size={13} />}
+                <span>
+                  {showTerminalColumns ? 'Tutup Arsip' : 'Rejected & Ghosted'}
+                </span>
+                {terminalCount > 0 && (
+                  <span className="text-[10px] font-mono px-1.5 rounded-full bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300">
+                    {terminalCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               onClick={() => onNavigate('jobscout')}
               className="flex items-center gap-1.5 px-3 py-1 bg-white hover:bg-zinc-50 border border-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 rounded-md text-xs font-semibold shadow-2xs transition-all active:scale-[0.98]"
@@ -145,7 +204,7 @@ export function PipelineWorkspaceView({
               ?
             </span>
             <span className="text-zinc-700 dark:text-zinc-300 font-medium">
-              Alur Pelacakan: Geser kartu lamaran ke kanan saat ada progres seleksi: Wishlist &rarr; Applied &rarr; Viewed &rarr; Screening &rarr; Interview &rarr; Offer.
+              Alur Pelacakan: Tarik & lepas (drag-and-drop) kartu ke kanan saat ada progres seleksi: Wishlist &rarr; Applied &rarr; Viewed &rarr; Screening &rarr; Interview &rarr; Offer.
             </span>
           </div>
           <button
@@ -156,6 +215,26 @@ export function PipelineWorkspaceView({
             <ArrowUpRight size={12} />
           </button>
         </div>
+
+        {moveError && (
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 flex items-start justify-between gap-2"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle size={14} className="mt-0.5 shrink-0" />
+              <span>{moveError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMoveError('')}
+              className="text-rose-500 hover:text-rose-700 dark:hover:text-rose-200 p-0.5"
+              aria-label="Tutup peringatan"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
 
         {loading ? (
           <div className="flex gap-3.5 overflow-x-auto pb-4 scrollbar-thin">
@@ -197,12 +276,32 @@ export function PipelineWorkspaceView({
           />
         ) : view === 'board' ? (
           <div className="flex gap-3.5 overflow-x-auto pb-4 scrollbar-thin">
-            {statuses.slice(0, 6).map((status) => {
+            {visibleStatuses.map((status) => {
               const colApps = filtered.filter((a) => a.status === status);
+              const isDropTarget = dragOverStatus === status;
               return (
                 <div
                   key={status}
-                  className="w-[280px] min-w-[280px] flex-shrink-0 flex flex-col bg-zinc-50/70 dark:bg-zinc-900/30 rounded-xl border border-zinc-200/60 dark:border-zinc-800/60 p-2.5 min-h-[480px]"
+                  onDragOver={(e) => {
+                    if (!onUpdateStatus) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverStatus !== status) setDragOverStatus(status);
+                  }}
+                  onDragLeave={(e) => {
+                    if (
+                      dragOverStatus === status &&
+                      !e.currentTarget.contains(e.relatedTarget as Node | null)
+                    ) {
+                      setDragOverStatus(null);
+                    }
+                  }}
+                  onDrop={(e) => void handleDropOnColumn(e, status)}
+                  className={`w-[280px] min-w-[280px] flex-shrink-0 flex flex-col bg-zinc-50/70 dark:bg-zinc-900/30 rounded-xl border p-2.5 min-h-[480px] transition-colors ${
+                    isDropTarget
+                      ? 'border-zinc-900 dark:border-zinc-200 bg-zinc-100/90 dark:bg-zinc-800/50 ring-2 ring-zinc-900/20 dark:ring-white/20'
+                      : 'border-zinc-200/60 dark:border-zinc-800/60'
+                  }`}
                 >
                   <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-zinc-200/60 dark:border-zinc-800/60 select-none">
                     <div className="flex items-center gap-2">
@@ -229,13 +328,25 @@ export function PipelineWorkspaceView({
                       <ApplicationCard
                         key={a.id}
                         application={a}
+                        draggable={Boolean(onUpdateStatus)}
+                        onDragStart={(e) => {
+                          if (!onUpdateStatus) return;
+                          setDraggedId(a.id);
+                          setMoveError('');
+                          e.dataTransfer.setData('text/plain', a.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragEnd={() => {
+                          setDraggedId(null);
+                          setDragOverStatus(null);
+                        }}
                         onClick={() => onSelectApplication(a)}
                       />
                     ))}
 
                     {colApps.length === 0 && (
                       <div className="h-24 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-lg flex flex-col items-center justify-center p-3 text-center text-[11px] text-zinc-400">
-                        <span>Belum ada lamaran</span>
+                        <span>{isDropTarget ? `Lepas kartu ke ${status}` : 'Belum ada lamaran'}</span>
                         <button
                           onClick={onOpenAddModal}
                           className="mt-1 text-[10px] font-medium text-zinc-600 dark:text-zinc-300 hover:underline flex items-center gap-1"
@@ -254,30 +365,7 @@ export function PipelineWorkspaceView({
             applications={filtered}
             onSelectApplication={onSelectApplication}
             onResetFilters={onResetQuery}
-            onImportApplications={async (imported) => {
-              for (const item of imported) {
-                await onAddApplication({
-                  company: item.company || 'Unknown Company',
-                  position: item.position || 'Engineer',
-                  link: item.link,
-                  contactName: item.contactName,
-                  contact: item.contact,
-                  location: item.location || 'USA',
-                  type: item.type || 'In-house',
-                  mode: item.mode || 'Remote',
-                  pay: item.pay,
-                  sent: item.sent,
-                  salaryMin: item.salaryMin || 0,
-                  salaryMax: item.salaryMax || 0,
-                  salaryPeriod: item.salaryPeriod || 'monthly',
-                  status: item.status || 'Wishlist',
-                  sentAt: item.sentAt || new Date().toISOString().slice(0, 10),
-                  cvVersion: item.cvVersion || 'CV-Tech-v1',
-                  jobSource: item.link ? 'Company Website' : 'Direct / Referral',
-                  applicationMethod: 'Manual',
-                });
-              }
-            }}
+            onImportApplications={onImportApplications}
           />
         )}
       </div>

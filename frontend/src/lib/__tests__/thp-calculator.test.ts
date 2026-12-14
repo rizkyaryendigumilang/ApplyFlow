@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateTHP,
+  getTERRate,
   BPJS_JP_MAX_WAGE,
   BPJS_KES_MAX_WAGE,
   type OfferPackage,
@@ -92,4 +93,42 @@ test('calculateTHP deducts commute cost from real net take home', () => {
 
   const result = calculateTHP(pkg);
   assert.equal(result.realNetTakeHome, result.netMonthlyTHP - 1500000);
+});
+
+test('getTERRate routes TK/0 (A), K/1 & K/2 (B), and K/3 (C) per PMK 168/2023', () => {
+  assert.equal(getTERRate(6500000, 'K/3'), 0);
+  assert.equal(getTERRate(6600000, 'K/3'), 0);
+  assert.equal(getTERRate(6950000, 'K/3'), 0.25);
+  assert.equal(getTERRate(12000000, 'K/3'), 2.0);
+  assert.equal(getTERRate(1419000000, 'K/3'), 33.0);
+  assert.equal(getTERRate(1420000000, 'K/3'), 34.0);
+
+  // K/1 and K/2 share TER Category B (0.25% at Rp 6.5M vs 0% in TER Category C for K/3)
+  assert.equal(getTERRate(6500000, 'K/1'), 0.25);
+  assert.equal(getTERRate(6500000, 'K/2'), 0.25);
+  assert.ok(getTERRate(6500000, 'TK/0') > getTERRate(6500000, 'K/1'));
+
+  const basePkg: OfferPackage = {
+    id: 'test-ptkp',
+    name: 'PTKP Comparison',
+    company: 'Fintech ID',
+    position: 'Backend Engineer',
+    placementType: 'In-house',
+    workMode: 'Hybrid',
+    baseSalary: 6500000,
+    fixedAllowance: 0,
+    onCallAllowance: 0,
+    shiftAllowance: 0,
+    wfhAllowance: 0,
+    thrMultiplier: 0,
+    bonusMonths: 0,
+    hasBpjs: true,
+    ptkpCategory: 'K/3',
+    monthlyCommuteCost: 0,
+  };
+  const k3Result = calculateTHP(basePkg);
+  const k1Result = calculateTHP({ ...basePkg, ptkpCategory: 'K/1' });
+  assert.equal(k3Result.pph21TERRate, 0);
+  assert.equal(k1Result.pph21TERRate, 0.25);
+  assert.ok(k3Result.netMonthlyTHP > k1Result.netMonthlyTHP);
 });

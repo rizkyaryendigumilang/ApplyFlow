@@ -1,8 +1,17 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { CheckCircle2, Download, RotateCcw, Upload } from 'lucide-react';
-import { isOfflineMode } from '../../../lib/pocketbase';
-import type { Application, CandidateProfile, CVArtifact, Interview } from '../../../lib/pb-types';
+import { isOfflineMode, pb } from '../../../lib/pocketbase';
+import type {
+  Application,
+  ApplicationEvent,
+  CandidateProfile,
+  CVArtifact,
+  Interview,
+  JobLead,
+  OfferRecord,
+} from '../../../lib/pb-types';
 import type { CRMPreferences } from '../../../hooks/usePreferences';
+import type { StoredOfferPackage } from '../../../hooks/useOffers';
 import {
   downloadLatestAutoBackup,
   exportApplicationsToCSV,
@@ -15,30 +24,61 @@ import {
   triggerDownload,
   type AutoBackupConfig,
   type AutoBackupSnapshot,
+  type BackupDataPayload,
 } from '../../../lib/data-transfer';
 
 interface SettingsDataTabProps {
   applications: Application[];
   cvs: CVArtifact[];
   interviews: Interview[];
+  offers?: StoredOfferPackage[];
+  leads?: JobLead[];
   profile: CandidateProfile;
   preferences: CRMPreferences;
   resetPreferences: () => void;
   onImportApplications?: (imported: Partial<Application>[]) => Promise<void> | void;
+  onRestoreBackup?: (payload: BackupDataPayload) => Promise<string>;
   onResetToSeed?: () => void;
+}
+
+function mapOffersToBackup(items: StoredOfferPackage[] = []): OfferRecord[] {
+  return items.map((o) => ({
+    id: o.id,
+    application: o.application,
+    company: o.company,
+    position: o.position,
+    placementType: o.placementType,
+    workMode: o.workMode,
+    baseSalary: o.baseSalary,
+    fixedAllowance: o.fixedAllowance,
+    onCallAllowance: o.onCallAllowance,
+    shiftAllowance: o.shiftAllowance,
+    wfhAllowance: o.wfhAllowance,
+    thrMultiplier: o.thrMultiplier,
+    bonusMonths: o.bonusMonths,
+    ptkpCategory: o.ptkpCategory,
+    hasBpjs: o.hasBpjs,
+    monthlyCommuteCost: o.monthlyCommuteCost,
+    customTaxRatePercent: o.customTaxRatePercent,
+    status: o.status || 'Received',
+  }));
 }
 
 export function SettingsDataTab({
   applications,
   cvs,
   interviews,
+  offers = [],
+  leads = [],
   profile,
   preferences,
   resetPreferences,
   onImportApplications,
+  onRestoreBackup,
   onResetToSeed,
 }: SettingsDataTabProps) {
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'restore_snapshot' | 'clear_cache' | null>(null);
   const [autoBackupConfig, setAutoBackupConfig] = useState<AutoBackupConfig>(() =>
     getAutoBackupConfig()
   );
@@ -52,6 +92,8 @@ export function SettingsDataTab({
         applications,
         cvs,
         interviews,
+        offers: mapOffersToBackup(offers),
+        leads,
         profile,
         preferences,
       });
@@ -59,7 +101,7 @@ export function SettingsDataTab({
         setLatestSnapshot(snap);
       }
     }
-  }, [applications, cvs, interviews, profile, preferences, autoBackupConfig.enabled]);
+  }, [applications, cvs, interviews, offers, leads, profile, preferences, autoBackupConfig.enabled]);
 
   const handleExportCSV = () => {
     const csv = exportApplicationsToCSV(applications);
@@ -67,11 +109,25 @@ export function SettingsDataTab({
     triggerDownload(csv, `junction-applications-${dateStr}.csv`, 'text/csv');
   };
 
-  const handleExportJSON = () => {
+  const handleExportJSON = async () => {
+    let events: ApplicationEvent[] = [];
+    if (!isOfflineMode() && pb.authStore.isValid) {
+      try {
+        events = await pb.collection('application_events').getFullList<ApplicationEvent>({
+          sort: '-created',
+          requestKey: null,
+        });
+      } catch {
+        events = [];
+      }
+    }
     const json = exportFullBackupJSON({
       applications,
       cvs,
       interviews,
+      offers: mapOffersToBackup(offers),
+      leads,
+      events,
       profile,
       preferences,
     });
@@ -87,6 +143,8 @@ export function SettingsDataTab({
         applications,
         cvs,
         interviews,
+        offers: mapOffersToBackup(offers),
+        leads,
         profile,
         preferences,
       });
@@ -99,25 +157,30 @@ export function SettingsDataTab({
     setAutoBackupConfig(updated);
   };
 
-  const handleRestoreFromLatestSnapshot = async () => {
+  const executeRestoreFromLatestSnapshot = async () => {
     if (!latestSnapshot?.payload?.applications) {
-      alert('Tidak ada snapshot otomatis yang tersimpan.');
+      setImportStatus('Tidak ada snapshot otomatis yang tersimpan.');
+      setConfirmAction(null);
       return;
     }
-    if (
-      confirm(
-        `Pulihkan ${latestSnapshot.payload.applications.length} lamaran dari snapshot cadangan otomatis (${new Date(
-          latestSnapshot.timestamp
-        ).toLocaleString('id-ID')})?`
-      )
-    ) {
-      if (onImportApplications) {
-        await onImportApplications(latestSnapshot.payload.applications);
-        setImportStatus(
-          `Berhasil memulihkan ${latestSnapshot.payload.applications.length} lamaran dari snapshot cadangan otomatis.`
-        );
-      }
+    setConfirmAction(null);
+    if (onRestoreBackup) {
+      const msg = await onRestoreBackup(latestSnapshot.payload);
+      setImportStatus(msg);
+    } else if (onImportApplications) {
+      await onImportApplications(latestSnapshot.payload.applications);
+      setImportStatus(
+        `Berhasil memulihkan ${latestSnapshot.payload.applications.length} lamaran dari snapshot cadangan otomatis.`
+      );
     }
+  };
+
+  const handleRestoreFromLatestSnapshot = () => {
+    if (!latestSnapshot?.payload?.applications) {
+      setImportStatus('Tidak ada snapshot otomatis yang tersimpan.');
+      return;
+    }
+    setConfirmAction('restore_snapshot');
   };
 
   const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
@@ -130,20 +193,25 @@ export function SettingsDataTab({
 
       try {
         if (file.name.endsWith('.json')) {
-          const parsed = JSON.parse(text);
-          if (Array.isArray(parsed.applications) && onImportApplications) {
-            await onImportApplications(parsed.applications);
-            setImportStatus(
-              `Berhasil mengimpor ${parsed.applications.length} lamaran dari backup JSON.`
-            );
+          const parsed = JSON.parse(text) as BackupDataPayload;
+          if (Array.isArray(parsed.applications)) {
+            if (onRestoreBackup) {
+              const msg = await onRestoreBackup(parsed);
+              setImportStatus(msg);
+            } else if (onImportApplications) {
+              await onImportApplications(parsed.applications);
+              setImportStatus(
+                `Berhasil mengimpor ${parsed.applications.length} lamaran dari backup JSON.`
+              );
+            }
           } else {
-            setImportStatus('Format JSON tidak sesuai format backup Junction.');
+            setImportStatus('Format JSON tidak sesuai format backup ApplyFlow.');
           }
         } else if (file.name.endsWith('.csv')) {
           const parsed = parseCSVToApplications(text);
           if (parsed.length > 0 && onImportApplications) {
             await onImportApplications(parsed);
-            setImportStatus(`Berhasil mengimpor ${parsed.length} baris spreadsheet.`);
+            setImportStatus(`Berhasil mengimpor ${parsed.length} baris spreadsheet (duplikat dilewati otomatis).`);
           } else {
             setImportStatus('Tidak ada baris valid yang ditemukan dalam file CSV.');
           }
@@ -291,13 +359,32 @@ export function SettingsDataTab({
                   >
                     <Download size={12} /> Unduh Snapshot JSON
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleRestoreFromLatestSnapshot}
-                    className="secondary compact-btn inline-flex items-center gap-1 text-[11px] px-2.5 py-1 text-emerald-700 dark:text-emerald-400"
-                  >
-                    <RotateCcw size={12} /> Pulihkan
-                  </button>
+                  {confirmAction === 'restore_snapshot' ? (
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void executeRestoreFromLatestSnapshot()}
+                        className="primary compact-btn text-[11px] px-2.5 py-1"
+                      >
+                        Ya, Pulihkan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction(null)}
+                        className="secondary compact-btn text-[11px] px-2.5 py-1"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleRestoreFromLatestSnapshot}
+                      className="secondary compact-btn inline-flex items-center gap-1 text-[11px] px-2.5 py-1 text-emerald-700 dark:text-emerald-400"
+                    >
+                      <RotateCcw size={12} /> Pulihkan
+                    </button>
+                  )}
                 </div>
               </div>
             )}
@@ -403,17 +490,35 @@ export function SettingsDataTab({
               Menghapus cache lokal di browser dan memuat ulang state langsung dari database aktif.
             </p>
           </div>
-          <button
-            type="button"
-            className="danger-btn"
-            onClick={() => {
-              if (confirm('Apakah Anda yakin ingin menghapus cache lokal browser?')) {
-                onResetToSeed?.();
-              }
-            }}
-          >
-            Bersihkan Cache
-          </button>
+          {confirmAction === 'clear_cache' ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="danger-btn"
+                onClick={() => {
+                  setConfirmAction(null);
+                  onResetToSeed?.();
+                }}
+              >
+                Ya, Bersihkan Cache
+              </button>
+              <button
+                type="button"
+                className="secondary compact-btn"
+                onClick={() => setConfirmAction(null)}
+              >
+                Batal
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="danger-btn"
+              onClick={() => setConfirmAction('clear_cache')}
+            >
+              Bersihkan Cache
+            </button>
+          )}
         </div>
         <div className="danger-row">
           <div>

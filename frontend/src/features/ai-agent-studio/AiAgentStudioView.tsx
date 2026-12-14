@@ -87,6 +87,7 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
   // Interview STAR States
   const [starQuestions, setStarQuestions] = useState<StarQuestionPrep[]>([]);
   const [expandedQuestion, setExpandedQuestion] = useState<string>('q-1');
+  const [copiedStarId, setCopiedStarId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [sanitizationNotice, setSanitizationNotice] = useState<string | null>(null);
 
@@ -598,14 +599,21 @@ export function AiAgentStudioView({ onPromoteApplication, onNavigateToPipeline }
 
                       <div className="card-actions-row" style={{ marginTop: 12 }}>
                         <button
+                          type="button"
                           className="secondary compact-btn"
                           onClick={() => {
                             const formatted = `Q: ${q.question}\n\n[SITUATION]: ${q.star.situation}\n[TASK]: ${q.star.task}\n[ACTION]: ${q.star.action}\n[RESULT]: ${q.star.result}`;
-                            navigator.clipboard.writeText(formatted);
-                            alert('Kerangka jawaban STAR disalin ke clipboard!');
+                            navigator.clipboard
+                              ?.writeText(formatted)
+                              .then(() => {
+                                setCopiedStarId(q.id);
+                                setTimeout(() => setCopiedStarId(null), 2500);
+                              })
+                              .catch(() => {});
                           }}
                         >
-                          <Copy size={13} /> Salin Blueprint STAR
+                          {copiedStarId === q.id ? <Check size={13} /> : <Copy size={13} />}{' '}
+                          {copiedStarId === q.id ? 'Blueprint Tersalin' : 'Salin Blueprint STAR'}
                         </button>
                       </div>
                     </div>

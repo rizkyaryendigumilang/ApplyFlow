@@ -331,11 +331,11 @@ export function useRecruitmentNotifications() {
     }
 
     await fetchAll();
-    const conns = await pb.collection('gmail_connections').getFullList<GmailConnection>({
-      limit: 1,
+    const conns = await pb.collection('gmail_connections').getList<GmailConnection>(1, 1, {
+      sort: '-updated',
       requestKey: null,
     });
-    const latestConn = conns[0] || DEFAULT_GMAIL;
+    const latestConn = conns.items[0] || DEFAULT_GMAIL;
     setGmailConnection(latestConn);
     writeScopedJson(STORAGE_KEY_GMAIL, latestConn, undefined, activeUid);
 

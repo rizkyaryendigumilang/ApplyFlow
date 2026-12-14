@@ -290,7 +290,7 @@ const updatedUserA = await request(`/api/collections/users/records/${userA.recor
 });
 assert.equal(updatedUserA.response.status, 200, 'updating user telegram preferences failed');
 assert.equal(updatedUserA.body.telegramChatId, '987654321');
-assert.ok(updatedUserA.body.telegramBotToken.startsWith('enc:'), 'telegramBotToken must be encrypted at rest');
+assert.equal(updatedUserA.body.telegramBotToken, '[CONFIGURED]', 'PATCH response must mask telegramBotToken per Zero-Token Leakage');
 
 const enhancedCv = await request('/api/collections/cv_artifacts/records', {
   method: 'POST', token: userA.token,

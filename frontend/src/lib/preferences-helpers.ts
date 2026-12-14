@@ -20,6 +20,9 @@ export interface CRMPreferences {
   notifyOnStatusChange: boolean;
   notifyOnGhostingWarning: boolean;
   notifyOnHighFitLead: boolean;
+  notifyOnEmailAlerts: boolean;
+  notifyBrowserPush: boolean;
+  interviewReminderHours: number;
   autoExtractSkills: boolean;
   autoPromoteThreshold: number;
 }
@@ -29,7 +32,7 @@ export const DEFAULT_PREFERENCES: CRMPreferences = {
   defaultLandingModule: 'pipeline',
   currency: 'IDR',
   salaryPeriod: 'monthly',
-  ghostingThresholdDays: 7,
+  ghostingThresholdDays: 14,
   tableDensity: 'comfortable',
   autoSyncInbox: true,
   inboxSyncIntervalMinutes: 15,
@@ -41,6 +44,9 @@ export const DEFAULT_PREFERENCES: CRMPreferences = {
   notifyOnStatusChange: true,
   notifyOnGhostingWarning: true,
   notifyOnHighFitLead: true,
+  notifyOnEmailAlerts: true,
+  notifyBrowserPush: false,
+  interviewReminderHours: 24,
   autoExtractSkills: true,
   autoPromoteThreshold: 80,
 };

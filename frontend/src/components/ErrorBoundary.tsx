@@ -34,7 +34,7 @@ export class ErrorBoundary extends Component<Props, State> {
   private handleResetCache = () => {
     try {
       sessionStorage.clear();
-      window.location.href = '/';
+      window.location.href = import.meta.env.BASE_URL || '/';
     } catch (_) {
       window.location.reload();
     }

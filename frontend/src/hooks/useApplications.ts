@@ -100,6 +100,7 @@ export function useApplications() {
     try {
       const updated = await pb.collection<Application>('applications').update(id, { status });
       setApplications((xs) => xs.map((x) => (x.id === id ? updated : x)));
+      window.dispatchEvent(new CustomEvent('applyflow_cv_metrics_changed'));
     } catch (cause) {
       setApplications((xs) =>
         xs.map((x) => (x.id === id && previous ? { ...x, status: previous } : x))
@@ -119,6 +120,9 @@ export function useApplications() {
     try {
       const updated = await pb.collection<Application>('applications').update(id, patch);
       setApplications((xs) => xs.map((x) => (x.id === id ? updated : x)));
+      if (patch.status !== undefined || patch.cvArtifact !== undefined) {
+        window.dispatchEvent(new CustomEvent('applyflow_cv_metrics_changed'));
+      }
       return updated;
     } catch (cause) {
       if (previous) {
@@ -145,6 +149,7 @@ export function useApplications() {
     }
     const created = await pb.collection<Application>('applications').create(draft);
     setApplications((xs) => (xs.some((x) => x.id === created.id) ? xs : [created, ...xs]));
+    window.dispatchEvent(new CustomEvent('applyflow_cv_metrics_changed'));
     return created;
   };
 
@@ -161,6 +166,7 @@ export function useApplications() {
 
     try {
       await pb.collection<Application>('applications').delete(id);
+      window.dispatchEvent(new CustomEvent('applyflow_cv_metrics_changed'));
     } catch (cause) {
       if (previousItem) {
         setApplications((xs) => {

@@ -76,7 +76,8 @@ function WebClipperModalContent({
         company: company.slice(0, 100),
         location: location.slice(0, 80),
         url: url,
-        source: window.location.hostname.replace('www.', '')
+        source: window.location.hostname.replace('www.', ''),
+        jd: rawJd.slice(0, 1500),
       });
 
       const targetUrl = '${appUrl}?clip=true&' + query.toString();
@@ -101,13 +102,22 @@ function WebClipperModalContent({
     setIsImporting(true);
     try {
       const parsed = parseJobPostingText(pasteText);
+      const trimmedUrl = pasteUrl.trim();
+      let parsedSource = 'web-clipper';
+      if (trimmedUrl) {
+        try {
+          parsedSource = new URL(trimmedUrl).hostname.replace('www.', '') || 'web-clipper';
+        } catch {
+          parsedSource = 'web-clipper';
+        }
+      }
       await onImportLead({
         title: parsed.title || 'Extracted Job Lead',
         company: parsed.company || 'Unknown Company',
         location: parsed.location || 'Indonesia / Remote',
         rawJd: pasteText,
-        source: pasteUrl ? new URL(pasteUrl).hostname.replace('www.', '') : 'web-clipper',
-        url: pasteUrl || undefined,
+        source: parsedSource,
+        url: trimmedUrl || undefined,
         matchScore: 0,
         status: 'inbox',
       });

@@ -6,14 +6,28 @@ import { salary, daysSince } from '../../lib/utils';
 export interface ApplicationCardProps {
   application: Application;
   onClick: () => void;
+  draggable?: boolean;
+  onDragStart?: (e: React.DragEvent<HTMLElement>) => void;
+  onDragEnd?: () => void;
 }
 
-export const ApplicationCard: React.FC<ApplicationCardProps> = ({ application: a, onClick }) => {
+export const ApplicationCard: React.FC<ApplicationCardProps> = ({
+  application: a,
+  onClick,
+  draggable = false,
+  onDragStart,
+  onDragEnd,
+}) => {
   const formattedSalary = salary(a);
 
   return (
     <article
-      className="horizonx-card group relative hover:border-zinc-300 dark:hover:border-zinc-700 p-3.5 shadow-2xs hover:shadow-xs transition-all duration-150 cursor-pointer select-none"
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      className={`horizonx-card group relative hover:border-zinc-300 dark:hover:border-zinc-700 p-3.5 shadow-2xs hover:shadow-xs transition-all duration-150 select-none ${
+        draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+      }`}
       onClick={onClick}
       role="button"
       tabIndex={0}

@@ -3,20 +3,12 @@ import { Banknote, ArrowRight, Zap } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/ui/card';
 import type { Application } from '../../lib/pb-types';
 import { calculateTHP, type OfferPackage } from '../../lib/thp-calculator';
-import { getEffectiveMaxSalary } from '../../lib/utils';
+import { getEffectiveMaxSalary, idr } from '../../lib/utils';
 
 interface OfferComparatorSnapshotWidgetProps {
   applications: Application[];
   onNavigateToOffers: () => void;
 }
-
-const formatIdr = (val: number) => {
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-  }).format(val);
-};
 
 export const OfferComparatorSnapshotWidget: React.FC<OfferComparatorSnapshotWidgetProps> = ({
   applications,
@@ -129,7 +121,7 @@ export const OfferComparatorSnapshotWidget: React.FC<OfferComparatorSnapshotWidg
                     <div>
                       <span className="text-[10px] text-zinc-400 block">Gaji Kotor Bulanan:</span>
                       <strong className="text-zinc-800 dark:text-zinc-200 font-mono text-xs tabular-nums">
-                        {formatIdr(thp.grossMonthly)}
+                        {idr(thp.grossMonthly)}
                       </strong>
                     </div>
                     <div>
@@ -137,14 +129,14 @@ export const OfferComparatorSnapshotWidget: React.FC<OfferComparatorSnapshotWidg
                         Real THP (Netto):
                       </span>
                       <strong className="text-emerald-700 dark:text-emerald-300 font-mono text-xs font-bold tabular-nums">
-                        {formatIdr(thp.realNetTakeHome)}
+                        {idr(thp.realNetTakeHome)}
                       </strong>
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between text-[10px] text-zinc-500 bg-white dark:bg-zinc-800/60 px-2 py-1 rounded border border-zinc-200/50 dark:border-zinc-700/50 tabular-nums">
-                    <span>Potongan BPJS: {formatIdr(thp.totalDeductions)}</span>
-                    <span>Transpor: {formatIdr(app.mode === 'On-site' ? 1200000 : app.mode === 'Hybrid' ? 600000 : 0)}</span>
+                    <span>Potongan BPJS: {idr(thp.totalDeductions)}</span>
+                    <span>Transpor: {idr(app.mode === 'On-site' ? 1200000 : app.mode === 'Hybrid' ? 600000 : 0)}</span>
                   </div>
                 </div>
               ))}

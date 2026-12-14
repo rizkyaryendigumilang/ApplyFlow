@@ -10,6 +10,7 @@ import {
   readScopedJson,
   writeScopedJson,
 } from '../lib/storage-scope.ts';
+import { getActiveUserId } from '../lib/pocketbase.ts';
 
 export const SCRAPED_JOBS_STORAGE_KEY = 'applyflow_scraped_jobs_v1';
 
@@ -165,6 +166,7 @@ async function getAuthedPb() {
 }
 
 export function useScrapedJobs() {
+  const userId = getActiveUserId();
   const [scrapedJobs, setScrapedJobs] = useState<ScrapedJob[]>(loadStoredScrapedJobs);
 
   const persistJobs = useCallback((nextJobs: ScrapedJob[]) => {
@@ -246,7 +248,7 @@ export function useScrapedJobs() {
           let recordId = id.startsWith('scout_') || id.startsWith('scraped_') ? '' : id;
           if (!recordId && target?.url) {
             const found = await ctx.pb.collection('scraped_jobs').getList<ScrapedJobRecordLike>(1, 1, {
-              filter: `url = "${target.url.replace(/"/g, '\\"')}"`,
+              filter: ctx.pb.filter('url = {:url}', { url: target.url }),
               requestKey: null,
             });
             recordId = found.items[0]?.id || '';
@@ -274,7 +276,7 @@ export function useScrapedJobs() {
           let recordId = id.startsWith('scout_') || id.startsWith('scraped_') ? '' : id;
           if (!recordId && target?.url) {
             const found = await ctx.pb.collection('scraped_jobs').getList<ScrapedJobRecordLike>(1, 1, {
-              filter: `url = "${target.url.replace(/"/g, '\\"')}"`,
+              filter: ctx.pb.filter('url = {:url}', { url: target.url }),
               requestKey: null,
             });
             recordId = found.items[0]?.id || '';
@@ -350,7 +352,7 @@ export function useScrapedJobs() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [userId]);
 
   return {
     scrapedJobs,

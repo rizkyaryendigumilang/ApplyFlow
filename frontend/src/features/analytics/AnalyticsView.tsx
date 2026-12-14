@@ -173,6 +173,8 @@ export function AnalyticsView({ applications, cvs }: AnalyticsViewProps) {
             { label: 'Screening', count: stageCounts.Screening, color: 'bg-teal-500' },
             { label: 'Interview', count: stageCounts.Interview, color: 'bg-amber-500' },
             { label: 'Offer', count: stageCounts.Offer, color: 'bg-emerald-500' },
+            { label: 'Rejected', count: stageCounts.Rejected, color: 'bg-rose-500' },
+            { label: 'Ghosted', count: stageCounts.Ghosted, color: 'bg-zinc-400 dark:bg-zinc-600' },
           ].map((stage) => {
             const pct = applications.length > 0 ? Math.round((stage.count / applications.length) * 100) : 0;
             return (

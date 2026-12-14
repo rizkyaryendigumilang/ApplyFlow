@@ -53,6 +53,7 @@ export function DirectJobScraperPanel({ onSaveToPipeline, className }: DirectJob
   const [savingId, setSavingId] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
   const [searchFilter, setSearchFilter] = useState('');
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   // Live count of detectable valid URLs in batch mode
   const detectedBatchCount = useMemo(() => {
@@ -137,12 +138,12 @@ export function DirectJobScraperPanel({ onSaveToPipeline, className }: DirectJob
         type: 'In-house',
         mode: 'Hybrid',
         status: 'Wishlist',
-        salaryMin: 12000000,
-        salaryMax: 20000000,
+        salaryMin: 0,
+        salaryMax: 0,
         salaryPeriod: 'monthly',
-        pay: 'Rp 12.000.000 - Rp 20.000.000',
+        pay: undefined,
         sentAt: new Date().toISOString().slice(0, 10),
-        cvVersion: 'CV-Master-v1',
+        cvVersion: '',
         jobSource: getJobSource(job.platform),
         applicationMethod: 'Portal / ATS',
         notes: `Ditambahkan via Loker Scraper (${job.platform}). URL resmi: ${job.url}`,
@@ -405,19 +406,37 @@ export function DirectJobScraperPanel({ onSaveToPipeline, className }: DirectJob
             )}
 
             {scrapedJobs.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm('Hapus semua koleksi link lowongan yang telah ditempel?')) {
-                    clearAllJobs();
-                  }
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-zinc-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 rounded-md border border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
-                title="Hapus seluruh daftar tautan yang ditempel"
-              >
-                <Trash2 size={12} />
-                <span>Bersihkan Semua</span>
-              </button>
+              confirmClearAll ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearAllJobs();
+                      setConfirmClearAll(false);
+                    }}
+                    className="px-2.5 py-1 text-[11px] font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-md transition-colors cursor-pointer"
+                  >
+                    Konfirmasi Hapus Semua
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(false)}
+                    className="px-2 py-1 text-[11px] text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-zinc-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 rounded-md border border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  title="Hapus seluruh daftar tautan yang ditempel"
+                >
+                  <Trash2 size={12} />
+                  <span>Bersihkan Semua</span>
+                </button>
+              )
             )}
           </div>
         </div>

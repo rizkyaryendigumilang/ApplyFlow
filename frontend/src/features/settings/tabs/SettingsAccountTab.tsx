@@ -27,6 +27,9 @@ export function SettingsAccountTab({
 }: SettingsAccountTabProps) {
   const [accountHeadline, setAccountHeadline] = useState(profile.headline || '');
   const [accountPhone, setAccountPhone] = useState(profile.phone || '');
+  const [experienceSummaryDraft, setExperienceSummaryDraft] = useState(
+    profile.experienceSummary || ''
+  );
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
@@ -52,9 +55,10 @@ export function SettingsAccountTab({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (profile.headline) setAccountHeadline(profile.headline);
-    if (profile.phone) setAccountPhone(profile.phone);
-  }, [profile.headline, profile.phone]);
+    setAccountHeadline(profile.headline || '');
+    setAccountPhone(profile.phone || '');
+    setExperienceSummaryDraft(profile.experienceSummary || '');
+  }, [profile.headline, profile.phone, profile.experienceSummary]);
 
   const handleAvatarFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -247,8 +251,13 @@ export function SettingsAccountTab({
           Ringkasan Karir (Candidate Summary)
           <textarea
             rows={3}
-            value={profile.experienceSummary || ''}
-            onChange={(e) => saveProfile({ experienceSummary: e.target.value })}
+            value={experienceSummaryDraft}
+            onChange={(e) => setExperienceSummaryDraft(e.target.value)}
+            onBlur={() => {
+              if (experienceSummaryDraft !== (profile.experienceSummary || '')) {
+                void saveProfile({ experienceSummary: experienceSummaryDraft });
+              }
+            }}
             placeholder="Ringkasan pengalaman teknis Anda untuk prompt AI Job Hunter..."
           />
         </label>

@@ -258,7 +258,7 @@ export function JobHunterView({
             </b>{' '}
             · Skills:{' '}
             <span className="text-zinc-700 dark:text-zinc-300 font-mono text-[11px]">
-              {profile.skills.slice(0, 5).join(', ')}...
+              {profile.skills.length > 0 ? profile.skills.slice(0, 5).join(', ') : 'Unset'}
             </span>{' '}
             · Min Base:{' '}
             <b className="text-zinc-800 dark:text-zinc-200 font-mono tabular-nums">
@@ -770,12 +770,14 @@ export function JobHunterView({
       )}
 
       {/* Target Candidate Profile Modal */}
-      <CandidateProfileModal
-        isOpen={isProfileModalOpen}
-        onClose={() => setIsProfileModalOpen(false)}
-        profile={profile}
-        onSave={saveProfile}
-      />
+      {isProfileModalOpen && (
+        <CandidateProfileModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          profile={profile}
+          onSave={saveProfile}
+        />
+      )}
 
       {/* 1-Click Printable ATS Resume Formatter Modal */}
       <AtsResumeFormatterModal

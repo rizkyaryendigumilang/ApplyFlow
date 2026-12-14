@@ -13,21 +13,69 @@ import {
   evaluateVendorContract,
   DEFAULT_VENDOR_CHECKLIST,
   type ContractChecklist,
+  type RiskEvaluationResult,
 } from '../../lib/vendor-risk-evaluator';
+import type { Application } from '../../lib/pb-types';
 
 interface VendorRiskModalProps {
   companyName: string;
   positionTitle: string;
+  initialChecklist?: Partial<ContractChecklist>;
+  onSaveRisk?: (inspection: NonNullable<Application['contractInspection']>) => Promise<void>;
   onClose: () => void;
 }
 
-export function VendorRiskModal({ companyName, positionTitle, onClose }: VendorRiskModalProps) {
-  const [checklist, setChecklist] = useState<ContractChecklist>(DEFAULT_VENDOR_CHECKLIST);
+export function VendorRiskModal({
+  companyName,
+  positionTitle,
+  initialChecklist,
+  onSaveRisk,
+  onClose,
+}: VendorRiskModalProps) {
+  const [checklist, setChecklist] = useState<ContractChecklist>({
+    ...DEFAULT_VENDOR_CHECKLIST,
+    ...initialChecklist,
+  });
+  const [saving, setSaving] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
 
-  const evaluation = evaluateVendorContract(checklist);
+  const evaluation: RiskEvaluationResult = evaluateVendorContract(checklist);
 
   const update = <K extends keyof ContractChecklist>(field: K, val: ContractChecklist[K]) => {
     setChecklist(prev => ({ ...prev, [field]: val }));
+  };
+
+  const handleSave = async () => {
+    if (!onSaveRisk || saving) return;
+    setSaving(true);
+    setSaveFeedback(null);
+    try {
+      const verdict: NonNullable<Application['contractInspection']>['verdict'] =
+        evaluation.riskLevel === 'Low Risk'
+          ? 'Safe to Sign'
+          : evaluation.riskLevel === 'Moderate Risk'
+          ? 'Requires Clarification'
+          : 'High Risk / Predatory';
+      await onSaveRisk({
+        riskScore: evaluation.riskScore,
+        verdict,
+        scannedAt: new Date().toISOString(),
+        notes: JSON.stringify(checklist),
+        findings: evaluation.redFlags.map((flag, idx) => ({
+          category: 'Vendor / PKWT Risk',
+          severity: 'high' as const,
+          clauseText: flag,
+          issue: flag,
+          recommendation: evaluation.negotiationPoints[idx] || evaluation.summary,
+          lawReference: evaluation.statutoryNotes[0],
+        })),
+      });
+      setSaveFeedback('Hasil audit vendor berhasil disimpan ke lamaran!');
+    } catch (err) {
+      setSaveFeedback(err instanceof Error ? `Gagal menyimpan: ${err.message}` : 'Gagal menyimpan hasil audit.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -190,9 +238,22 @@ export function VendorRiskModal({ companyName, positionTitle, onClose }: VendorR
           </div>
         </div>
 
-        <button className="primary full" onClick={onClose} style={{ marginTop: 18 }}>
-          Selesai Meninjau
-        </button>
+        {saveFeedback && (
+          <div style={{ marginTop: 12, padding: '8px 12px', borderRadius: 6, background: saveFeedback.startsWith('Gagal') ? '#fef2f2' : '#eef2e6', color: saveFeedback.startsWith('Gagal') ? '#991b1b' : '#36481b', fontSize: 12 }}>
+            {saveFeedback}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
+          {onSaveRisk && (
+            <button type="button" className="primary full" onClick={handleSave} disabled={saving}>
+              {saving ? 'Menyimpan...' : 'Simpan Audit Vendor'}
+            </button>
+          )}
+          <button type="button" className={onSaveRisk ? 'secondary full' : 'primary full'} onClick={onClose}>
+            {onSaveRisk ? 'Tutup' : 'Selesai Meninjau'}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -51,8 +51,71 @@ export interface EvaluatorPrefillPayload {
   rawJd?: string;
 }
 
+interface ParsedUrlEntry {
+  initialModule: Module | null;
+  clipPrefill: EvaluatorPrefillPayload | null;
+  consumedKeys: string[];
+}
+
+function parseEntryUrlParams(): ParsedUrlEntry {
+  if (typeof window === 'undefined') {
+    return { initialModule: null, clipPrefill: null, consumedKeys: [] };
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('clip') === 'true') {
+      const title = params.get('title') || '';
+      const company = params.get('company') || '';
+      const location = params.get('location') || '';
+      const url = params.get('url') || '';
+      const source = params.get('source') || '';
+      const rawJd =
+        params.get('jd') ||
+        [title, company, location ? `Lokasi: ${location}` : '', url ? `Sumber: ${url}` : '']
+          .filter(Boolean)
+          .join('\n');
+      const modeHint = `${location} ${rawJd}`.toLowerCase();
+      const workMode: 'Remote' | 'Hybrid' | 'On-site' = modeHint.includes('remote')
+        ? 'Remote'
+        : modeHint.includes('hybrid')
+        ? 'Hybrid'
+        : 'On-site';
+      return {
+        initialModule: 'jobhunter',
+        clipPrefill: {
+          title: title || 'Lowongan Web Clipper',
+          company: company || source || 'Perusahaan Eksternal',
+          url,
+          workMode,
+          rawJd,
+        },
+        consumedKeys: ['clip', 'title', 'company', 'location', 'url', 'source', 'jd'],
+      };
+    }
+
+    const modParam = params.get('module');
+    if (modParam && VALID_MODULES.includes(modParam as Module)) {
+      return {
+        initialModule: modParam as Module,
+        clipPrefill: null,
+        consumedKeys: ['module'],
+      };
+    }
+  } catch {
+    // Ignore malformed query strings
+  }
+  return { initialModule: null, clipPrefill: null, consumedKeys: [] };
+}
+
 export function useAppModals() {
-  const [module, setModule] = useState<Module>(getInitialModule);
+  const entryRef = useRef<ParsedUrlEntry | null>(null);
+  if (entryRef.current === null) {
+    entryRef.current = parseEntryUrlParams();
+  }
+
+  const [module, setModule] = useState<Module>(
+    () => entryRef.current?.initialModule ?? getInitialModule()
+  );
   const [view, setView] = useState<'board' | 'table'>('board');
   const [query, setQuery] = useState('');
   const [drawerId, setDrawerId] = useState<string | null>(null);
@@ -66,8 +129,23 @@ export function useAppModals() {
     null
   );
   const [promotedLead, setPromotedLead] = useState<PromotedLeadPayload | null>(null);
-  const [evaluatorPrefill, setEvaluatorPrefill] = useState<EvaluatorPrefillPayload | null>(null);
+  const [evaluatorPrefill, setEvaluatorPrefill] = useState<EvaluatorPrefillPayload | null>(
+    () => entryRef.current?.clipPrefill ?? null
+  );
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const consumed = entryRef.current?.consumedKeys;
+    if (!consumed || consumed.length === 0 || typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      for (const key of consumed) url.searchParams.delete(key);
+      const next = `${url.pathname}${url.searchParams.toString() ? `?${url.searchParams.toString()}` : ''}${url.hash}`;
+      window.history.replaceState({}, '', next);
+    } catch {
+      // Ignore history mutation errors
+    }
+  }, []);
 
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(() => {
     return !readScopedJson<boolean>('junction_onboarding_completed', false, undefined, getActiveUserId());

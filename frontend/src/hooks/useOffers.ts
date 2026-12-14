@@ -62,41 +62,84 @@ function loadLocalOffers(userId?: string | null): StoredOfferPackage[] {
   return Array.isArray(parsed) ? parsed : [];
 }
 
+let sharedOfferScope: string | null = null;
+let sharedOffers: StoredOfferPackage[] = [];
+let sharedOfferLoading = false;
+let inFlightOfferFetch: Promise<void> | null = null;
+const offerSubscribers = new Set<() => void>();
+
+function notifyOfferSubscribers() {
+  offerSubscribers.forEach((fn) => fn());
+}
+
+function ensureSharedOffers(userId?: string | null) {
+  const scope = !isOfflineMode() && userId ? `user:${userId}` : 'guest';
+  if (sharedOfferScope !== scope) {
+    sharedOfferScope = scope;
+    sharedOffers = loadLocalOffers(scope === 'guest' ? null : userId);
+    sharedOfferLoading = false;
+    inFlightOfferFetch = null;
+  }
+}
+
 export function useOffers() {
   const userId = getActiveUserId();
-  const [offers, setOffers] = useState<StoredOfferPackage[]>(() => loadLocalOffers(userId));
-  const [loading, setLoading] = useState(false);
-  const offersRef = useRef<StoredOfferPackage[]>(offers);
+  const [, setTick] = useState(0);
   const saveTimersRef = useRef<Record<string, number>>({});
 
-  offersRef.current = offers;
+  ensureSharedOffers(userId);
+
+  useEffect(() => {
+    const bump = () => setTick((n) => n + 1);
+    offerSubscribers.add(bump);
+    return () => {
+      offerSubscribers.delete(bump);
+    };
+  }, []);
 
   const fetchOffers = useCallback(async () => {
     const activeUid = getActiveUserId();
-    if (isOfflineMode() || !activeUid) {
-      setOffers(loadLocalOffers(null));
+    const scope = !isOfflineMode() && activeUid ? `user:${activeUid}` : 'guest';
+    if (scope === 'guest' || !activeUid) {
+      sharedOfferScope = 'guest';
+      sharedOffers = loadLocalOffers(null);
+      sharedOfferLoading = false;
+      notifyOfferSubscribers();
       return;
     }
-    setLoading(true);
-    try {
-      const records = await pb.collection<OfferRecord>('offers').getFullList({
-        sort: 'created',
-        requestKey: null,
-      });
-      const mapped = records.map(toOfferPackage);
-      offersRef.current = mapped;
-      setOffers(mapped);
-      writeScopedJson(STORAGE_KEY, mapped, undefined, activeUid);
-    } catch (err) {
-      console.warn('Could not load offers from PocketBase:', err);
-      setOffers(loadLocalOffers(activeUid));
-    } finally {
-      setLoading(false);
-    }
+    if (inFlightOfferFetch) return inFlightOfferFetch;
+
+    sharedOfferLoading = true;
+    notifyOfferSubscribers();
+
+    inFlightOfferFetch = (async () => {
+      try {
+        const records = await pb.collection<OfferRecord>('offers').getFullList({
+          sort: 'created',
+          requestKey: null,
+        });
+        if ((!isOfflineMode() && getActiveUserId() ? `user:${getActiveUserId()}` : 'guest') !== scope) {
+          return;
+        }
+        const mapped = records.map(toOfferPackage);
+        sharedOffers = mapped;
+        writeScopedJson(STORAGE_KEY, mapped, undefined, activeUid);
+      } catch (err) {
+        console.warn('Could not load offers from PocketBase:', err);
+        sharedOffers = loadLocalOffers(activeUid);
+      } finally {
+        sharedOfferLoading = false;
+        inFlightOfferFetch = null;
+        notifyOfferSubscribers();
+      }
+    })();
+
+    return inFlightOfferFetch;
   }, []);
 
   useEffect(() => {
-    setOffers(loadLocalOffers(userId));
+    ensureSharedOffers(userId);
+    notifyOfferSubscribers();
     void fetchOffers();
     return () => {
       Object.values(saveTimersRef.current).forEach((t) => window.clearTimeout(t));
@@ -105,13 +148,11 @@ export function useOffers() {
 
   const addOffer = useCallback(async (pkg: Omit<StoredOfferPackage, 'id'>) => {
     const activeUid = getActiveUserId();
-    const tempId = `offer-${Date.now()}`;
+    const tempId = `offer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const localPkg: StoredOfferPackage = { ...pkg, id: tempId };
-    setOffers((prev) => {
-      const next = [...prev, localPkg];
-      writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
-      return next;
-    });
+    sharedOffers = [...sharedOffers, localPkg];
+    writeScopedJson(STORAGE_KEY, sharedOffers, undefined, activeUid);
+    notifyOfferSubscribers();
 
     if (!isOfflineMode() && activeUid) {
       try {
@@ -120,12 +161,9 @@ export function useOffers() {
           owner: activeUid,
         });
         const syncedPkg = toOfferPackage(created);
-        setOffers((prev) => {
-          const next = prev.map((o) => (o.id === tempId ? syncedPkg : o));
-          offersRef.current = next;
-          writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
-          return next;
-        });
+        sharedOffers = sharedOffers.map((o) => (o.id === tempId ? syncedPkg : o));
+        writeScopedJson(STORAGE_KEY, sharedOffers, undefined, activeUid);
+        notifyOfferSubscribers();
         return syncedPkg;
       } catch (err) {
         console.error('Failed to save offer to PocketBase:', err);
@@ -136,19 +174,16 @@ export function useOffers() {
 
   const updateOffer = useCallback((id: string, updates: Partial<StoredOfferPackage>) => {
     const activeUid = getActiveUserId();
-    setOffers((prev) => {
-      const next = prev.map((o) => (o.id === id ? { ...o, ...updates } : o));
-      offersRef.current = next;
-      writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
-      return next;
-    });
+    sharedOffers = sharedOffers.map((o) => (o.id === id ? { ...o, ...updates } : o));
+    writeScopedJson(STORAGE_KEY, sharedOffers, undefined, activeUid);
+    notifyOfferSubscribers();
 
     if (!isOfflineMode() && activeUid && !id.startsWith('offer-')) {
       if (saveTimersRef.current[id]) {
         window.clearTimeout(saveTimersRef.current[id]);
       }
       saveTimersRef.current[id] = window.setTimeout(async () => {
-        const latest = offersRef.current.find((o) => o.id === id);
+        const latest = sharedOffers.find((o) => o.id === id);
         if (!latest) return;
         try {
           await pb.collection<OfferRecord>('offers').update(id, toOfferPayload(latest));
@@ -165,11 +200,9 @@ export function useOffers() {
       window.clearTimeout(saveTimersRef.current[id]);
       delete saveTimersRef.current[id];
     }
-    setOffers((prev) => {
-      const next = prev.filter((o) => o.id !== id);
-      writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
-      return next;
-    });
+    sharedOffers = sharedOffers.filter((o) => o.id !== id);
+    writeScopedJson(STORAGE_KEY, sharedOffers, undefined, activeUid);
+    notifyOfferSubscribers();
 
     if (!isOfflineMode() && activeUid && !id.startsWith('offer-')) {
       try {
@@ -180,5 +213,12 @@ export function useOffers() {
     }
   }, []);
 
-  return { offers, loading, addOffer, updateOffer, removeOffer, reload: fetchOffers };
+  return {
+    offers: sharedOffers,
+    loading: sharedOfferLoading,
+    addOffer,
+    updateOffer,
+    removeOffer,
+    reload: fetchOffers,
+  };
 }

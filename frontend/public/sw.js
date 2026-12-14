@@ -1,7 +1,7 @@
 const CACHE_NAME = 'applyflow-pwa-v6';
 const STATIC_ASSETS = [
   './',
-  './index.html',
+  '../index.html',
   './manifest.json',
   './favicon.svg',
 ];
@@ -14,7 +14,7 @@ function getScopeIndexUrl() {
   } catch {
     // ignore URL parse error
   }
-  return '/index.html';
+  return './index.html';
 }
 
 // Install: Pre-cache critical app shell assets and activate immediately
@@ -67,7 +67,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match(getScopeIndexUrl()).then((r) => r || caches.match('/index.html')))
+        .catch(() => caches.match(getScopeIndexUrl()).then((r) => r || caches.match('./index.html')))
     );
     return;
   }

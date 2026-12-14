@@ -37,62 +37,127 @@ function defaultProfileForUser(userId?: string | null): CandidateProfile {
   };
 }
 
+let sharedScopeKey: string | null = null;
+let sharedProfile: CandidateProfile | null = null;
+let sharedError: string | null = null;
+let sharedLoading = false;
+let inFlightFetch: Promise<void> | null = null;
+let inFlightSave: Promise<CandidateProfile> = Promise.resolve(DEFAULT_PROFILE);
+const subscribers = new Set<() => void>();
+
+function notifySubscribers() {
+  subscribers.forEach((listener) => listener());
+}
+
+function resolveScopeKey(userId?: string | null): string {
+  return !isOfflineMode() && userId ? `user:${userId}` : 'guest';
+}
+
+function ensureSharedState(userId?: string | null): CandidateProfile {
+  const nextScope = resolveScopeKey(userId);
+  if (sharedScopeKey !== nextScope || !sharedProfile) {
+    sharedScopeKey = nextScope;
+    const uid = nextScope === 'guest' ? null : userId;
+    sharedProfile = readScopedJson<CandidateProfile>(
+      STORAGE_KEY,
+      defaultProfileForUser(uid),
+      undefined,
+      uid
+    );
+    sharedError = null;
+    inFlightFetch = null;
+  }
+  return sharedProfile;
+}
+
 export function useCandidateProfile() {
   const userId = getActiveUserId();
-  const [profile, setProfile] = useState<CandidateProfile>(() =>
-    readScopedJson<CandidateProfile>(STORAGE_KEY, defaultProfileForUser(userId), undefined, userId)
-  );
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [, setVersion] = useState(0);
+
+  const profile = ensureSharedState(userId);
+
+  useEffect(() => {
+    const bump = () => setVersion((v) => v + 1);
+    subscribers.add(bump);
+    return () => {
+      subscribers.delete(bump);
+    };
+  }, []);
 
   const fetchProfile = useCallback(async () => {
     const activeUid = getActiveUserId();
-    if (isOfflineMode() || !activeUid) {
-      setProfile(readScopedJson<CandidateProfile>(STORAGE_KEY, DEFAULT_PROFILE, undefined, null));
-      setError(null);
+    const scope = resolveScopeKey(activeUid);
+    if (scope === 'guest' || !activeUid) {
+      sharedScopeKey = 'guest';
+      sharedProfile = readScopedJson<CandidateProfile>(
+        STORAGE_KEY,
+        DEFAULT_PROFILE,
+        undefined,
+        null
+      );
+      sharedError = null;
+      sharedLoading = false;
+      notifySubscribers();
       return;
     }
-    setLoading(true);
-    try {
-      const records = await pb.collection('candidate_profiles').getFullList<CandidateProfile>({
-        sort: '-created',
-        limit: 1,
-        requestKey: null,
-      });
-      if (records.length > 0) {
-        const rec = {
-          ...records[0],
-          fullName:
-            records[0].fullName ||
-            (pb.authStore.model?.displayName as string) ||
-            (pb.authStore.model?.name as string) ||
-            '',
-        };
-        setProfile(rec);
-        writeScopedJson(STORAGE_KEY, rec, undefined, activeUid);
-      } else {
-        const fresh = defaultProfileForUser(activeUid);
-        setProfile(fresh);
-        writeScopedJson(STORAGE_KEY, fresh, undefined, activeUid);
+
+    if (inFlightFetch) return inFlightFetch;
+
+    sharedLoading = true;
+    notifySubscribers();
+
+    inFlightFetch = (async () => {
+      try {
+        const result = await pb.collection('candidate_profiles').getList<CandidateProfile>(1, 1, {
+          sort: '-created',
+          requestKey: null,
+        });
+        if (resolveScopeKey(getActiveUserId()) !== scope) return;
+
+        if (result.items.length > 0) {
+          const first = result.items[0];
+          const rec = {
+            ...first,
+            fullName:
+              first.fullName ||
+              (pb.authStore.model?.displayName as string) ||
+              (pb.authStore.model?.name as string) ||
+              '',
+          };
+          sharedProfile = rec;
+          writeScopedJson(STORAGE_KEY, rec, undefined, activeUid);
+        } else {
+          const fresh = defaultProfileForUser(activeUid);
+          sharedProfile = fresh;
+          writeScopedJson(STORAGE_KEY, fresh, undefined, activeUid);
+        }
+        sharedError = null;
+      } catch (err: unknown) {
+        console.warn('Could not load candidate profile from PocketBase:', err);
+        sharedProfile = readScopedJson<CandidateProfile>(
+          STORAGE_KEY,
+          defaultProfileForUser(activeUid),
+          undefined,
+          activeUid
+        );
+        sharedError = 'Using cached candidate profile.';
+      } finally {
+        sharedLoading = false;
+        inFlightFetch = null;
+        notifySubscribers();
       }
-      setError(null);
-    } catch (err: unknown) {
-      console.warn('Could not load candidate profile from PocketBase:', err);
-      setProfile(
-        readScopedJson<CandidateProfile>(STORAGE_KEY, defaultProfileForUser(activeUid), undefined, activeUid)
-      );
-      setError('Using cached candidate profile.');
-    } finally {
-      setLoading(false);
-    }
+    })();
+
+    return inFlightFetch;
   }, []);
 
   useEffect(() => {
-    setProfile(readScopedJson<CandidateProfile>(STORAGE_KEY, defaultProfileForUser(userId), undefined, userId));
+    ensureSharedState(userId);
+    notifySubscribers();
     void fetchProfile();
   }, [userId, fetchProfile]);
 
-  const saveProfile = async (updated: Partial<CandidateProfile>) => {
+  const saveProfile = useCallback(async (updated: Partial<CandidateProfile>) => {
     const activeUid = getActiveUserId();
     const normalized: Partial<CandidateProfile> = { ...updated };
     for (const key of ['linkedinUrl', 'githubUrl', 'portfolioUrl'] as const) {
@@ -101,28 +166,54 @@ export function useCandidateProfile() {
         normalized[key] = cleaned === '#' ? '' : cleaned;
       }
     }
-    const next: CandidateProfile = { ...profile, ...normalized };
-    setProfile(next);
+
+    const base = ensureSharedState(activeUid);
+    const next: CandidateProfile = { ...base, ...normalized };
+    sharedProfile = next;
     writeScopedJson(STORAGE_KEY, next, undefined, activeUid);
+    notifySubscribers();
 
-    if (!isOfflineMode() && activeUid) {
-      try {
-        if (profile.id && profile.id !== 'default-profile') {
-          await pb.collection('candidate_profiles').update(profile.id, normalized);
-        } else {
-          const created = await pb.collection('candidate_profiles').create<CandidateProfile>({
-            ...next,
-            owner: activeUid,
-          });
-          setProfile(created);
-          writeScopedJson(STORAGE_KEY, created, undefined, activeUid);
+    const task = inFlightSave.catch(() => next).then(async () => {
+      const latest = ensureSharedState(activeUid);
+      if (!isOfflineMode() && activeUid) {
+        try {
+          if (latest.id && latest.id !== 'default-profile') {
+            const { id: _id, owner: _owner, ...updatePayload } = latest;
+            const savedRecord = await pb
+              .collection('candidate_profiles')
+              .update<CandidateProfile>(latest.id, updatePayload);
+            sharedProfile = { ...latest, ...savedRecord };
+            writeScopedJson(STORAGE_KEY, sharedProfile, undefined, activeUid);
+          } else {
+            const { id: _unusedId, ...createPayload } = latest;
+            const created = await pb.collection('candidate_profiles').create<CandidateProfile>({
+              ...createPayload,
+              owner: activeUid,
+            });
+            sharedProfile = created;
+            writeScopedJson(STORAGE_KEY, created, undefined, activeUid);
+          }
+          sharedError = null;
+        } catch (err: unknown) {
+          console.error('Failed to sync profile to PocketBase:', err);
+          sharedError =
+            err instanceof Error ? `Gagal menyinkronkan profil ke Cloud: ${err.message}` : 'Gagal menyinkronkan profil ke Cloud.';
+        } finally {
+          notifySubscribers();
         }
-      } catch (err: unknown) {
-        console.error('Failed to sync profile to PocketBase:', err);
       }
-    }
-    return next;
-  };
+      return sharedProfile || next;
+    });
 
-  return { profile, loading, error, saveProfile, reload: fetchProfile };
+    inFlightSave = task;
+    return task;
+  }, []);
+
+  return {
+    profile,
+    loading: sharedLoading,
+    error: sharedError,
+    saveProfile,
+    reload: fetchProfile,
+  };
 }

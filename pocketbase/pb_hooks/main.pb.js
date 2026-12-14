@@ -692,29 +692,57 @@ onRecordAfterAuthWithOAuth2Request((e) => {
   }
 }, "users");
 
+function junctionMaskUserSecrets(record) {
+  if (!record) return;
+  const tg = record.getString("telegramBotToken");
+  record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
+}
+
+function junctionMaskGmailSecrets(record) {
+  if (!record) return;
+  record.set("accessToken", "");
+  record.set("refreshToken", "");
+}
+
+function junctionForEachRecordPaged(dao, collectionName, baseFilter, batchSize, baseParams, handler) {
+  let cursorId = "";
+  const pageSize = batchSize > 0 ? batchSize : 50;
+  for (let page = 0; page < 500; page++) {
+    const params = Object.assign({}, baseParams || {}, { __cursorId: cursorId });
+    const filter = baseFilter
+      ? "(" + baseFilter + ") && id > {:__cursorId}"
+      : "id > {:__cursorId}";
+    const rows = dao.findRecordsByFilter(collectionName, filter, "id", pageSize, 0, params);
+    if (!rows || rows.length === 0) break;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i]) handler(rows[i]);
+    }
+    const nextCursor = rows[rows.length - 1].id;
+    if (!nextCursor || nextCursor === cursorId || rows.length < pageSize) break;
+    cursorId = nextCursor;
+  }
+}
+
 // Zero-leakage token stripping:
 // Ensure OAuth accessToken, refreshToken, and telegramBotToken are never exposed to browser responses
 onRecordAfterCreateRequest((e) => {
   const actor = junctionGetActor(e);
   if (e.record && !actor.isAdmin) {
-    e.record.set("accessToken", "");
-    e.record.set("refreshToken", "");
+    junctionMaskGmailSecrets(e.record);
   }
 }, "gmail_connections");
 
 onRecordAfterUpdateRequest((e) => {
   const actor = junctionGetActor(e);
   if (e.record && !actor.isAdmin) {
-    e.record.set("accessToken", "");
-    e.record.set("refreshToken", "");
+    junctionMaskGmailSecrets(e.record);
   }
 }, "gmail_connections");
 
 onRecordViewRequest((e) => {
   const actor = junctionGetActor(e);
   if (e.record && !actor.isAdmin) {
-    e.record.set("accessToken", "");
-    e.record.set("refreshToken", "");
+    junctionMaskGmailSecrets(e.record);
   }
 }, "gmail_connections");
 
@@ -722,19 +750,29 @@ onRecordsListRequest((e) => {
   const actor = junctionGetActor(e);
   if (e && e.records && e.records.length && !actor.isAdmin) {
     for (let i = 0; i < e.records.length; i++) {
-      const record = e.records[i];
-      if (!record) continue;
-      record.set("accessToken", "");
-      record.set("refreshToken", "");
+      junctionMaskGmailSecrets(e.records[i]);
     }
   }
 }, "gmail_connections");
 
+onRecordAfterCreateRequest((e) => {
+  const actor = junctionGetActor(e);
+  if (e.record && !actor.isAdmin) {
+    junctionMaskUserSecrets(e.record);
+  }
+}, "users");
+
+onRecordAfterUpdateRequest((e) => {
+  const actor = junctionGetActor(e);
+  if (e.record && !actor.isAdmin) {
+    junctionMaskUserSecrets(e.record);
+  }
+}, "users");
+
 onRecordViewRequest((e) => {
   const actor = junctionGetActor(e);
   if (e.record && !actor.isAdmin) {
-    const tg = e.record.getString("telegramBotToken");
-    e.record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
+    junctionMaskUserSecrets(e.record);
   }
 }, "users");
 
@@ -742,19 +780,13 @@ onRecordsListRequest((e) => {
   const actor = junctionGetActor(e);
   if (e && e.records && e.records.length && !actor.isAdmin) {
     for (let i = 0; i < e.records.length; i++) {
-      const record = e.records[i];
-      if (!record) continue;
-      const tg = record.getString("telegramBotToken");
-      record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
+      junctionMaskUserSecrets(e.records[i]);
     }
   }
 }, "users");
 
 onRecordAuthRequest((e) => {
-  if (e.record) {
-    const tg = e.record.getString("telegramBotToken");
-    e.record.set("telegramBotToken", tg ? "[CONFIGURED]" : "");
-  }
+  junctionMaskUserSecrets(e.record);
 }, "users");
 
 // P2: Server-Side Recruitment Email Parser, Token Refresh, & Gmail REST API Sync
@@ -818,6 +850,7 @@ function junctionParseRecruitmentEmail(subject, snippet, fromHeader) {
       position = dashParts[1].slice(0, 120);
     }
   }
+  const usedFallback = !company || !position;
   if (!company) company = platform !== "email" ? platform.toUpperCase() + " Alert" : "Recruitment Email";
   if (!position) position = cleanSubject.slice(0, 120) || "Posisi Rekrutmen";
 
@@ -827,6 +860,7 @@ function junctionParseRecruitmentEmail(subject, snippet, fromHeader) {
     position,
     eventType,
     confidence: 65,
+    usedFallback,
   };
 }
 
@@ -948,25 +982,30 @@ function junctionSyncGmailConnection(dao, conn) {
     const normPos = parsed.position.toLowerCase().trim();
 
     let matchedApp = null;
-    for (let i = 0; i < userApps.length; i++) {
-      const a = userApps[i];
-      const ac = a.getString("company").toLowerCase().replace(/^(pt|cv)\b\s*/i, "").trim();
-      const ap = a.getString("position").toLowerCase().trim();
-      if (ac && ap && (ac.includes(normComp) || normComp.includes(ac)) && (ap.includes(normPos) || normPos.includes(ap))) {
-        matchedApp = a;
-        break;
+    if (!parsed.usedFallback && normComp.length >= 2 && normPos.length >= 2) {
+      for (let i = 0; i < userApps.length; i++) {
+        const a = userApps[i];
+        const ac = a.getString("company").toLowerCase().replace(/^(pt|cv)\b\s*/i, "").trim();
+        const ap = a.getString("position").toLowerCase().trim();
+        if (ac && ap && (ac.includes(normComp) || normComp.includes(ac)) && (ap.includes(normPos) || normPos.includes(ap))) {
+          matchedApp = a;
+          break;
+        }
       }
     }
 
     let matchStatus = "unmatched";
-    let matchedAppId = "";
+    let matchedAppId = matchedApp ? matchedApp.id : "";
+    let createdApp = null;
+    let deltaMatched = matchedApp ? 1 : 0;
+    let deltaCreated = 0;
 
     if (matchedApp) {
       matchStatus = "matched";
-      matchedAppId = matchedApp.id;
-      matchedCount += 1;
-    } else if (autoCreate && parsed.confidence >= 80) {
-      try {
+    }
+
+    dao.runInTransaction((txDao) => {
+      if (!matchedApp && autoCreate && parsed.confidence >= 80) {
         const newApp = new Record(appsCol);
         newApp.set("owner", ownerId);
         newApp.set("company", parsed.company.slice(0, 120));
@@ -984,20 +1023,15 @@ function junctionSyncGmailConnection(dao, conn) {
         newApp.set("autoCreated", true);
         newApp.set("needsReview", true);
         newApp.set("notes", "Auto-synced from Gmail: " + subject.slice(0, 200));
-        dao.saveRecord(newApp);
-        userApps.unshift(newApp);
-        matchedApp = newApp;
+        txDao.saveRecord(newApp);
+        createdApp = newApp;
         matchedAppId = newApp.id;
         matchStatus = "auto_created";
-        createdCount += 1;
-      } catch (createErr) {
-        console.log("gmail-auto-create-app-error", String(createErr));
-        matchStatus = "needs_review";
+        deltaCreated = 1;
       }
-    }
 
-    if (matchedAppId) {
-      try {
+      const targetApp = createdApp || matchedApp;
+      if (matchedAppId) {
         const ev = new Record(eventsCol);
         ev.set("owner", ownerId);
         ev.set("application", matchedAppId);
@@ -1009,11 +1043,11 @@ function junctionSyncGmailConnection(dao, conn) {
         ev.set("gmailThreadId", String(msgRes.json.threadId || ""));
         ev.set("rawSubject", subject.slice(0, 240));
         ev.set("evidenceSnippet", snippet);
-        dao.saveRecord(ev);
+        txDao.saveRecord(ev);
 
-        if (matchedApp) {
+        if (targetApp) {
           const rank = { "Wishlist": 0, "Applied": 1, "Viewed": 2, "Screening": 3, "Interview": 4, "Offer": 5 };
-          const curStatus = matchedApp.getString("status");
+          const curStatus = targetApp.getString("status");
           const curRank = rank[curStatus] !== undefined ? rank[curStatus] : -1;
           let nextStatus = null;
           if (parsed.eventType === "employer_viewed" && curRank <= 1) nextStatus = "Viewed";
@@ -1022,29 +1056,31 @@ function junctionSyncGmailConnection(dao, conn) {
           else if (parsed.eventType === "offer_received") nextStatus = "Offer";
           else if (parsed.eventType === "rejection_received" && curStatus !== "Offer") nextStatus = "Rejected";
           if (nextStatus && nextStatus !== curStatus) {
-            matchedApp.set("status", nextStatus);
-            dao.saveRecord(matchedApp);
+            targetApp.set("status", nextStatus);
+            txDao.saveRecord(targetApp);
           }
         }
-      } catch (evErr) {
-        console.log("gmail-event-error", String(evErr));
       }
-    }
 
-    const notif = new Record(notifsCol);
-    notif.set("owner", ownerId);
-    notif.set("gmailMessageId", msgId);
-    notif.set("platform", parsed.platform);
-    notif.set("extractedCompany", parsed.company);
-    notif.set("extractedPosition", parsed.position);
-    notif.set("extractedEventType", parsed.eventType);
-    notif.set("rawSubject", subject.slice(0, 240));
-    notif.set("evidenceSnippet", snippet || subject);
-    notif.set("matchStatus", matchStatus);
-    if (matchedAppId) notif.set("matchedApplication", matchedAppId);
-    notif.set("confidence", parsed.confidence);
-    notif.set("isRead", false);
-    dao.saveRecord(notif);
+      const notif = new Record(notifsCol);
+      notif.set("owner", ownerId);
+      notif.set("gmailMessageId", msgId);
+      notif.set("platform", parsed.platform);
+      notif.set("extractedCompany", parsed.company);
+      notif.set("extractedPosition", parsed.position);
+      notif.set("extractedEventType", parsed.eventType);
+      notif.set("rawSubject", subject.slice(0, 240));
+      notif.set("evidenceSnippet", snippet || subject);
+      notif.set("matchStatus", matchStatus);
+      if (matchedAppId) notif.set("matchedApplication", matchedAppId);
+      notif.set("confidence", parsed.confidence);
+      notif.set("isRead", false);
+      txDao.saveRecord(notif);
+    });
+
+    if (createdApp) userApps.unshift(createdApp);
+    matchedCount += deltaMatched;
+    createdCount += deltaCreated;
     syncedCount += 1;
     latestId = msgId;
   });
@@ -1060,15 +1096,13 @@ function junctionSyncGmailConnection(dao, conn) {
 cronAdd("recruitment_sync_sweep", "*/15 * * * *", () => {
   try {
     const dao = $app.dao();
-    const conns = dao.findRecordsByFilter("gmail_connections", "syncStatus = 'idle'", "-updated", 20, 0);
-    for (let i = 0; conns && i < conns.length; i++) {
-      const conn = conns[i];
+    junctionForEachRecordPaged(dao, "gmail_connections", "syncStatus = 'idle'", 25, {}, (conn) => {
       try {
         junctionSyncGmailConnection(dao, conn);
       } catch (syncErr) {
         console.log("cron-gmail-sync-conn-error", String(syncErr));
       }
-    }
+    });
   } catch (err) {
     console.log("cron-recruitment-sync-error", String(err));
   }
@@ -1095,7 +1129,7 @@ function junctionResolvePublicAppUrl() {
   if (envUrl) return envUrl;
   const settings = $app.settings();
   const appUrl = settings && settings.meta && settings.meta.appUrl ? String(settings.meta.appUrl).trim().replace(/\/+$/, "") : "";
-  return appUrl || "https://43.156.236.102/applyflow";
+  return appUrl || "http://127.0.0.1:4173";
 }
 
 function junctionSignGmailState(payloadObj) {
@@ -1456,36 +1490,86 @@ routerAdd("POST", "/api/junction/team/invite", (e) => {
   });
 }, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
 
+routerAdd("POST", "/api/junction/support", (e) => {
+  const reqInfo = $apis.requestInfo(e);
+  const user = reqInfo && reqInfo.authRecord;
+  if (!user) throw new UnauthorizedError("Authentication required.");
+
+  const bodyData = (reqInfo && reqInfo.data) || {};
+  const subject = String(bodyData.subject || "").trim().slice(0, 160);
+  const messageText = String(bodyData.message || "").trim().slice(0, 4000);
+  if (subject.length < 3 || messageText.length < 10) {
+    throw new BadRequestError("Subjek (min 3 karakter) dan rincian pertanyaan (min 10 karakter) wajib diisi.");
+  }
+
+  const ticketId = "TKT-" + $security.randomString(8).toUpperCase();
+  const settings = $app.settings();
+  const senderAddr = (settings && settings.meta && settings.meta.senderAddress) || "noreply@applyflow.local";
+  const supportEmail = ($os.getenv("SUPPORT_EMAIL") || senderAddr || "").trim();
+  const userEmail = user.getString("email") || "";
+  const userName = user.getString("displayName") || user.getString("name") || userEmail || "Pengguna ApplyFlow";
+
+  let deliveredVia = "logged";
+  try {
+    if (settings && settings.smtp && settings.smtp.enabled && supportEmail) {
+      const mail = new MailerMessage({
+        from: {
+          address: senderAddr,
+          name: (settings.meta && settings.meta.senderName) || "ApplyFlow Support Relay",
+        },
+        to: [{ address: supportEmail }],
+        subject: "[ApplyFlow Support " + ticketId + "] " + subject,
+        html:
+          "<p><b>Ticket ID:</b> " + junctionEscapeHtml(ticketId) + "</p>" +
+          "<p><b>Dari:</b> " + junctionEscapeHtml(userName) + " (" + junctionEscapeHtml(userEmail) + " / " + junctionEscapeHtml(user.id) + ")</p>" +
+          "<p><b>Pesan:</b></p><pre style='white-space:pre-wrap;font-family:sans-serif'>" + junctionEscapeHtml(messageText) + "</pre>",
+      });
+      $app.newMailClient().send(mail);
+      deliveredVia = "smtp";
+    }
+  } catch (mailErr) {
+    console.log("support-ticket-mail-error", ticketId, String(mailErr));
+  }
+
+  console.log("support-ticket-received", ticketId, user.id, deliveredVia, subject);
+  return e.json(200, {
+    ok: true,
+    ticketId: ticketId,
+    deliveredVia: deliveredVia,
+    supportEmail: supportEmail,
+  });
+}, $apis.requireRecordAuth(), $apis.bodyLimit(16 * 1024));
+
 // P1: Inactivity and Ghosting Alert Background Sweep
 cronAdd("detect_stale_ghosted_applications", "0 2 * * *", () => {
   try {
     const dao = $app.dao();
     const fourteenDaysAgo = new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
-    const staleApps = dao.findRecordsByFilter(
+    junctionForEachRecordPaged(
+      dao,
       "applications",
       "(status = 'Applied' || status = 'Viewed') && sentAt <= {:cutoff} && (nextFollowUp = '' || nextFollowUp <= {:cutoff})",
-      "-sentAt", 50, 0,
-      { cutoff: fourteenDaysAgo }
-    );
-    for (let i = 0; staleApps && i < staleApps.length; i++) {
-      const app = staleApps[i];
-      const existing = dao.findRecordsByFilter(
-        "application_events",
-        "application = {:appId} && eventType = 'note_added' && rawSubject = 'Inactivity Alert: 14+ hari tanpa respon'",
-        "", 1, 0,
-        { appId: app.id }
-      );
-      if (!existing || existing.length === 0) {
-        const event = new Record(dao.findCollectionByNameOrId("application_events"));
-        event.set("owner", app.getString("owner"));
-        event.set("application", app.id);
-        event.set("eventType", "note_added");
-        event.set("sourcePlatform", "system_cron");
-        event.set("rawSubject", "Inactivity Alert: 14+ hari tanpa respon");
-        event.set("evidenceSnippet", "Sistem mendeteksi 14 hari tanpa respon sejak lamaran dikirim.");
-        dao.saveRecord(event);
+      50,
+      { cutoff: fourteenDaysAgo },
+      (app) => {
+        const existing = dao.findRecordsByFilter(
+          "application_events",
+          "application = {:appId} && eventType = 'note_added' && rawSubject = 'Inactivity Alert: 14+ hari tanpa respon'",
+          "", 1, 0,
+          { appId: app.id }
+        );
+        if (!existing || existing.length === 0) {
+          const event = new Record(dao.findCollectionByNameOrId("application_events"));
+          event.set("owner", app.getString("owner"));
+          event.set("application", app.id);
+          event.set("eventType", "note_added");
+          event.set("sourcePlatform", "system_cron");
+          event.set("rawSubject", "Inactivity Alert: 14+ hari tanpa respon");
+          event.set("evidenceSnippet", "Sistem mendeteksi 14 hari tanpa respon sejak lamaran dikirim.");
+          dao.saveRecord(event);
+        }
       }
-    }
+    );
   } catch (err) {
     console.log("cron-ghosting-sweep-error", String(err));
   }
@@ -1696,24 +1780,23 @@ cronAdd("daily_telegram_briefing", "30 1 * * *", () => {
     const serverDefaultToken = $os.getenv("TELEGRAM_BOT_TOKEN");
 
     // Find users with telegramChatId who haven't disabled daily briefing
-    const users = dao.findRecordsByFilter(
+    junctionForEachRecordPaged(
+      dao,
       "users",
       "telegramChatId != '' && (notifyDailyBriefing = true || notifyDailyBriefing = null)",
-      "", 50, 0
-    );
-
-    for (let uIdx = 0; users && uIdx < users.length; uIdx++) {
-      const user = users[uIdx];
+      50,
+      {},
+      (user) => {
       const chatId = user.getString("telegramChatId");
-      if (!chatId) continue;
+      if (!chatId) return;
 
       const customTokenEnc = user.getString("telegramBotToken");
       const botToken = junctionDecryptToken(customTokenEnc) || serverDefaultToken;
 
-      if (!botToken) continue;
+      if (!botToken) return;
 
       const userId = user.id;
-      const apps = dao.findRecordsByFilter("applications", "owner = {:owner}", "", 200, 0, { owner: userId });
+      const apps = dao.findRecordsByFilter("applications", "owner = {:owner}", "", 0, 0, { owner: userId });
       const activeApps = [];
       const viewedApps = [];
       const interviewApps = [];
@@ -1800,7 +1883,7 @@ cronAdd("daily_telegram_briefing", "30 1 * * *", () => {
         dao.saveRecord(user);
         console.log("cron-briefing-dispatch-err", String(sendErr));
       }
-    }
+    });
   } catch (err) {
     console.log("cron-telegram-briefing-error", String(err));
   }
@@ -1815,29 +1898,27 @@ cronAdd("interview_urgent_reminders", "*/15 * * * *", () => {
     const nowStr = now.toISOString();
     const in2hStr = new Date(Date.now() + 120 * 60000).toISOString();
 
-    const upcoming = dao.findRecordsByFilter(
+    junctionForEachRecordPaged(
+      dao,
       "interviews",
       "status = 'Scheduled' && (reminderSentAt = '' || reminderSentAt = null) && scheduledAt >= {:now} && scheduledAt <= {:future}",
-      "scheduledAt", 20, 0,
-      { now: nowStr, future: in2hStr }
-    );
-
-    for (let uIdx = 0; upcoming && uIdx < upcoming.length; uIdx++) {
-      const interview = upcoming[uIdx];
+      25,
+      { now: nowStr, future: in2hStr },
+      (interview) => {
       const ownerId = interview.getString("owner");
-      if (!ownerId) continue;
+      if (!ownerId) return;
 
       let user;
       try { user = dao.findRecordById("users", ownerId); } catch (_) {}
-      if (!user) continue;
+      if (!user) return;
 
       const chatId = user.getString("telegramChatId");
-      if (!chatId) continue;
-      if (user.getBool("notifyOnInterview") === false) continue;
+      if (!chatId) return;
+      if (user.getBool("notifyOnInterview") === false) return;
 
       const customTokenEnc = user.getString("telegramBotToken");
       const botToken = junctionDecryptToken(customTokenEnc) || serverDefaultToken;
-      if (!botToken) continue;
+      if (!botToken) return;
 
       let companyName = "Perusahaan";
       try {
@@ -1880,7 +1961,7 @@ cronAdd("interview_urgent_reminders", "*/15 * * * *", () => {
       } catch (tgErr) {
         console.log("interview-reminder-send-error", String(tgErr));
       }
-    }
+    });
   } catch (err) {
     console.log("cron-interview-reminders-error", String(err));
   }

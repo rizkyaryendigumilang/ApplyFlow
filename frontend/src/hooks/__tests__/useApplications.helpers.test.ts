@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyRealtimeApplicationEvent,
   fetchAllApplicationsSequentially,
+  validateStatusTransition,
   type PageableCollection,
 } from '../application-helpers.ts';
 import type { Application } from '../../lib/pb-types.ts';
@@ -92,4 +93,17 @@ test('applyRealtimeApplicationEvent handles create (deduped), update, and delete
     afterDelete.map((a) => a.id),
     ['a2']
   );
+});
+
+test('validateStatusTransition enforces monotonic hierarchy and guards Offer -> Rejected', () => {
+  assert.equal(validateStatusTransition('Wishlist', 'Applied'), null);
+  assert.equal(validateStatusTransition('Applied', 'Interview'), null);
+  assert.equal(validateStatusTransition('Interview', 'Offer'), null);
+  assert.equal(validateStatusTransition('Applied', 'Applied'), null);
+  assert.equal(validateStatusTransition('Applied', 'Rejected'), null);
+  assert.equal(validateStatusTransition('Screening', 'Ghosted'), null);
+
+  assert.match(validateStatusTransition('Interview', 'Screening') || '', /Regresi status ditolak/);
+  assert.match(validateStatusTransition('Offer', 'Wishlist') || '', /Regresi status ditolak/);
+  assert.match(validateStatusTransition('Offer', 'Rejected') || '', /Inkonsistensi status/);
 });
