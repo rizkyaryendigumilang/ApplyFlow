@@ -346,7 +346,9 @@ const profileTest = await request('/api/collections/candidate_profiles/records',
   }
 });
 assert.equal(profileTest.response.status, 200, 'profile auto-fill test create failed');
-assert.equal(profileTest.body.fullName, 'Contract b', 'fullName should be auto-populated from user displayName');
+const expectedUserBLabel = userB.record.displayName || userB.record.name || '';
+assert.ok(expectedUserBLabel, 'userB must have displayName or name for fullName auto-population');
+assert.equal(profileTest.body.fullName, expectedUserBLabel, 'fullName should be auto-populated from user displayName');
 
 // 2. CV Artifacts: Master CV Exclusivity & Automated ATS Score
 const masterCv1 = await request('/api/collections/cv_artifacts/records', {

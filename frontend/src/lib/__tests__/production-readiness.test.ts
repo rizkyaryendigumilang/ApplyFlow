@@ -8,12 +8,18 @@ import { patchCapacitorTar } from '../../../../scripts/patch-capacitor-tar.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const read = (rel: string) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+const readAllHooks = () =>
+  [
+    read('pocketbase/pb_hooks/main.pb.js'),
+    read('pocketbase/pb_hooks/lib/runtime.js'),
+    read('pocketbase/pb_hooks/lib/helpers.js'),
+  ].join('\n');
 
 describe('Production Readiness Hardening Suite', () => {
   it('enforces ENCRYPTION_KEY, PB_ENV, REQUIRE_EMAIL_VERIFICATION, and Google OAuth in compose & .env.example', () => {
     const compose = read('docker-compose.yml');
     const envExample = read('.env.example');
-    const hooks = read('pocketbase/pb_hooks/main.pb.js');
+    const hooks = readAllHooks();
 
     for (const key of [
       'PB_ENV',
@@ -63,7 +69,7 @@ describe('Production Readiness Hardening Suite', () => {
   });
 
   it('provides server-side Gmail OAuth token refresh, parsing, and sync endpoints', () => {
-    const hooks = read('pocketbase/pb_hooks/main.pb.js');
+    const hooks = readAllHooks();
     assert.ok(hooks.includes('https://oauth2.googleapis.com/token'));
     assert.ok(hooks.includes('https://gmail.googleapis.com/gmail/v1/users/me/messages'));
     assert.ok(hooks.includes('/api/junction/gmail/connect'));
@@ -133,7 +139,7 @@ describe('Production Readiness Hardening Suite', () => {
   });
 
   it('ships WebCal live feed, server AI assist fallback, RSS scout, and PNG PWA icons', () => {
-    const hooks = read('pocketbase/pb_hooks/main.pb.js');
+    const hooks = readAllHooks();
     assert.ok(hooks.includes('/api/junction/calendar/token'));
     assert.ok(hooks.includes('/api/junction/calendar/feed.ics'));
     assert.ok(hooks.includes('/api/junction/ai/assist'));

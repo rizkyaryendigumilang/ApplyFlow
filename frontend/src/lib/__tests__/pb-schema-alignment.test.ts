@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const schema = JSON.parse(fs.readFileSync(path.join(rootDir, 'pocketbase/pb_schema.json'), 'utf8'));
-const hooksSource = fs.readFileSync(path.join(rootDir, 'pocketbase/pb_hooks/main.pb.js'), 'utf8');
+const hooksSource = [
+  fs.readFileSync(path.join(rootDir, 'pocketbase/pb_hooks/main.pb.js'), 'utf8'),
+  fs.readFileSync(path.join(rootDir, 'pocketbase/pb_hooks/lib/runtime.js'), 'utf8'),
+  fs.readFileSync(path.join(rootDir, 'pocketbase/pb_hooks/lib/helpers.js'), 'utf8'),
+].join('\n');
 
 function findCollection(name: string) {
   return schema.find((c: { name: string }) => c.name === name);

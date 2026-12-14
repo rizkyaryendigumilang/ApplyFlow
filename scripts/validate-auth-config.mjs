@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const schema = await readFile(new URL('../pocketbase/pb_schema.json', import.meta.url), 'utf8');
-const hooks = await readFile(new URL('../pocketbase/pb_hooks/main.pb.js', import.meta.url), 'utf8');
+const hooks = [
+  await readFile(new URL('../pocketbase/pb_hooks/main.pb.js', import.meta.url), 'utf8'),
+  await readFile(new URL('../pocketbase/pb_hooks/lib/runtime.js', import.meta.url), 'utf8'),
+  await readFile(new URL('../pocketbase/pb_hooks/lib/helpers.js', import.meta.url), 'utf8'),
+].join('\n');
 const settingsMigration = await readFile(new URL('../pocketbase/pb_migrations/1710000002_production_settings.js', import.meta.url), 'utf8');
 const nginx = await readFile(new URL('../frontend/nginx.conf', import.meta.url), 'utf8');
 const caddy = await readFile(new URL('../deploy/Caddyfile', import.meta.url), 'utf8');
